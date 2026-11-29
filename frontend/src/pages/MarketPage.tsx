@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api, type MarketOverview, type MarketTicker } from "@/lib/api";
-import { num, pct } from "@/lib/format";
+import { num, pct, px } from "@/lib/format";
 import Metric from "@/components/Metric";
 import NewsPanel from "@/components/NewsPanel";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,12 @@ function compactUsd(v: number): string {
   if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
   if (v >= 1e6) return `${(v / 1e6).toFixed(0)}M`;
   return num(v);
+}
+
+/** 低价币保留 4 位有效数字，避免 PEPE 等被格式化成 $0.0000。 */
+function heatPrice(v: number): string {
+  if (v > 0 && v < 1) return v.toLocaleString("en-US", { maximumSignificantDigits: 4 });
+  return px(v);
 }
 
 export default function MarketPage() {
@@ -102,7 +108,7 @@ export default function MarketPage() {
       <div className="rounded-md border border-border bg-card p-3">
         <div className="section-label mb-2">HEATMAP / 热力图（按 24h 成交额）</div>
         {data && data.heatmap.length > 0 ? (
-          <div className="grid auto-rows-[64px] grid-cols-6 gap-1">
+          <div className="grid auto-rows-[64px] grid-cols-3 gap-1 sm:grid-cols-4 xl:grid-cols-6">
             {data.heatmap.map((t, i) => (
               <div key={t.symbol}
                 className={`flex flex-col justify-between overflow-hidden rounded-sm p-2 transition-transform hover:scale-[1.02] ${tileSpan(i)}`}
@@ -112,8 +118,13 @@ export default function MarketPage() {
                   <span className={`font-bold ${i < 2 ? "text-sm" : "text-[11px]"}`}>{t.symbol}</span>
                   {i < 8 && <span className="num text-[10px] text-white/70">${compactUsd(t.volume_usd)}</span>}
                 </div>
-                <div className={`num font-medium ${i < 2 ? "text-base" : "text-[11px]"}`}>
-                  {t.change_pct >= 0 ? "+" : ""}{t.change_pct.toFixed(2)}%
+                <div className="min-w-0">
+                  <div className={`num truncate font-medium text-white/95 ${i < 2 ? "text-base" : "text-[11px]"}`}>
+                    ${heatPrice(t.last)}
+                  </div>
+                  <div className={`num mt-0.5 font-medium ${i < 2 ? "text-sm" : "text-[10px]"}`}>
+                    {t.change_pct >= 0 ? "+" : ""}{t.change_pct.toFixed(2)}%
+                  </div>
                 </div>
               </div>
             ))}

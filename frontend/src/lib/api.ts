@@ -326,6 +326,38 @@ export interface LiveStatus {
   open_positions: Record<string, unknown>[];
 }
 
+export interface FuturesAccount {
+  currency: string;
+  equity: number;
+  wallet_balance: number;
+  available: number;
+  unrealised_pnl: number;
+  position_margin: number;
+  order_margin: number;
+}
+
+export interface FuturesPosition {
+  contract: string;
+  side: "long" | "short";
+  size: number;
+  entry_price: number;
+  mark_price: number;
+  unrealised_pnl: number;
+  leverage: number;
+  cross_leverage_limit: number;
+  liq_price: number;
+  margin: number;
+  value: number;
+}
+
+export interface AccountSnapshot {
+  configured: boolean;
+  sandbox: boolean;
+  as_of: string;
+  account: FuturesAccount | null;
+  positions: FuturesPosition[];
+}
+
 export interface SchedulerJob { executor_id: string; next_run: string | null }
 
 export interface MarketTicker {
@@ -447,6 +479,8 @@ export const api = {
     req<Executor>(`/executors/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteExecutor: (id: string) =>
     req<Executor>(`/executors/${id}?confirm=true`, { method: "DELETE" }),
+  purgeExecutor: (id: string) =>
+    req<Executor>(`/executors/${id}/permanent?confirm=true`, { method: "DELETE" }),
   executorSignal: (id: string) => req<ExecutorSignal>(`/executors/${id}/signal`),
   executorEquity: (id: string, limit = 2000) =>
     req<{ points: { t: string; equity: number; cash: number; unrealized: number; close: number | null }[] }>(
@@ -472,5 +506,6 @@ export const api = {
   newsSentiment: (hours = 24) => req<NewsSentiment>(`/news/sentiment?hours=${hours}`),
 
   liveStatus: () => req<LiveStatus>("/live/status"),
+  liveAccount: () => req<AccountSnapshot>("/live/account"),
   scheduler: () => req<{ jobs: SchedulerJob[] }>("/live/scheduler"),
 };

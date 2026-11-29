@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, Pause, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, Pause, Play, Plus, RefreshCw, Square, Trash2, X } from "lucide-react";
 import {
   api, seenSignals, TIMEFRAMES,
   type Executor, type ExecutorSignal, type MarketEnv, type MarketOverview, type SchedulerJob, type SignalExplain, type SignalLog, type StrategyInfo,
@@ -569,38 +569,46 @@ export default function ExecutorsPage() {
                             {ex.status === "running" ? <Pause size={12} /> : <Play size={12} />}
                           </Button>
                         )}
-                        {ex.status !== "stopped" && (
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-down" title="停止">
-                                <Trash2 size={12} />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent className="border-border bg-card">
-                              <AlertDialogHeader>
-                                <AlertDialogTitle className="text-sm">停止执行器 {ex.name}？</AlertDialogTitle>
-                                <AlertDialogDescription className="text-xs">
-                                  停止后将摘除调度任务。当前为 dry-run 模式，不会产生真实平仓单。
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel className="h-8 text-xs">取消</AlertDialogCancel>
-                                <AlertDialogAction className="h-8 bg-destructive text-xs text-destructive-foreground"
-                                  onClick={async () => {
-                                    try {
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-down"
+                              title={ex.status === "stopped" ? "永久删除" : "停止"}>
+                              {ex.status === "stopped" ? <Trash2 size={12} /> : <Square size={12} />}
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent className="border-border bg-card">
+                            <AlertDialogHeader>
+                              <AlertDialogTitle className="text-sm">
+                                {ex.status === "stopped" ? `永久删除 ${ex.name}？` : `停止执行器 ${ex.name}？`}
+                              </AlertDialogTitle>
+                              <AlertDialogDescription className="text-xs leading-relaxed">
+                                {ex.status === "stopped"
+                                  ? "将永久删除本地配置、信号流水和权益快照，无法恢复。不会在 Gate 平仓或撤单；如有残余持仓或委托，请先在 Gate 处理。"
+                                  : "停止后将摘除调度任务并保留历史记录，之后可永久删除。不会自动平仓或撤销 Gate 委托。"}
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel className="h-8 text-xs">取消</AlertDialogCancel>
+                              <AlertDialogAction className="h-8 bg-destructive text-xs text-destructive-foreground"
+                                onClick={async () => {
+                                  try {
+                                    if (ex.status === "stopped") {
+                                      await api.purgeExecutor(ex.id);
+                                      toast.success("已永久删除");
+                                    } else {
                                       await api.deleteExecutor(ex.id);
                                       toast.success("已停止");
-                                      reload();
-                                    } catch (err) {
-                                      toast.error(err instanceof Error ? err.message : String(err));
                                     }
-                                  }}>
-                                  确认停止
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        )}
+                                    reload();
+                                  } catch (err) {
+                                    toast.error(err instanceof Error ? err.message : String(err));
+                                  }
+                                }}>
+                                {ex.status === "stopped" ? "永久删除" : "确认停止"}
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
                       </div>
                     </TableCell>
                   </TableRow>

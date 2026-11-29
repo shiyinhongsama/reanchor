@@ -68,6 +68,23 @@ async def delete_executor(executor_id: str,
     return m
 
 
+@router.delete("/{executor_id}/permanent", response_model=ExecutorOut)
+async def purge_executor(executor_id: str,
+                         confirm: bool = Query(False, description="永久删除需显式 confirm=true"),
+                         session: AsyncSession = Depends(get_session)):
+    """仅允许删除 stopped；本地历史一并清理，交易所持仓/委托保持不变。"""
+    if not confirm:
+        raise HTTPException(400, "永久删除需显式 confirm=true")
+    try:
+        m = await svc.purge_executor(session, executor_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    if not m:
+        raise HTTPException(404, "executor not found")
+    await live_runner.sync_executor(m.id)
+    return m
+
+
 @router.get("/{executor_id}/signals")
 async def executor_signals(executor_id: str, limit: int = Query(100, le=500),
                            session: AsyncSession = Depends(get_session)):

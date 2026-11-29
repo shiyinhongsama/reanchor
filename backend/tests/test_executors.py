@@ -114,11 +114,38 @@ async def _signal(eid):
         pass  # 进程结束即还原，无需手动恢复
 
 
+async def _permanent_delete():
+    """永久删除仅限 stopped，并清理本地历史；不触碰任何交易所资源。"""
+    from app.infrastructure.models import EquitySnapshotModel, SignalLogModel
+    async with Session() as s:
+        m = await svc.create_executor(s, ExecutorCreate(symbol="SOLUSDT", equity_budget=100))
+        eid = m.id
+        assert hasattr(svc, "purge_executor"), "缺少永久删除服务"
+        try:
+            await svc.purge_executor(s, eid)
+            raise AssertionError("非 stopped 执行器不应允许永久删除")
+        except ValueError as e:
+            assert "已停止" in str(e)
+        assert await svc.get_executor(s, eid) is not None
+
+        await svc.delete_executor(s, eid)
+        s.add(SignalLogModel(executor_id=eid, action="hold", detail={}))
+        s.add(EquitySnapshotModel(executor_id=eid, equity=100.0, cash=100.0))
+        await s.commit()
+        purged = await svc.purge_executor(s, eid)
+        assert purged.id == eid
+        assert await svc.get_executor(s, eid) is None
+        assert await svc.list_signals(s, eid) == []
+        assert await svc.list_equity(s, eid) == []
+    print("permanent executor delete tests passed")
+
+
 async def _main():
     test_timeframe_table()
     eid = await _crud()
     await _signal(eid)
     await _equity_mode()
+    await _permanent_delete()
     print("executor tests passed")
 
 

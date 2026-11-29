@@ -140,6 +140,22 @@ async def delete_executor(session: AsyncSession, executor_id: str) -> ExecutorMo
     return _to_dict(m)
 
 
+async def purge_executor(session: AsyncSession, executor_id: str) -> ExecutorModel | None:
+    """永久删除已停止执行器及本地历史；不触碰交易所持仓或委托。"""
+    from sqlalchemy import delete
+    from ..infrastructure.models import EquitySnapshotModel, SignalLogModel
+    m = await session.get(ExecutorModel, executor_id)
+    if not m:
+        return None
+    if m.status != "stopped":
+        raise ValueError("仅已停止的执行器可以永久删除")
+    for model in (SignalLogModel, EquitySnapshotModel):
+        await session.execute(delete(model).where(model.executor_id == executor_id))
+    await session.delete(m)
+    await session.commit()
+    return _to_dict(m)
+
+
 async def list_equity(session: AsyncSession, executor_id: str, limit: int = 2000) -> list[dict]:
     """执行器权益快照时间序列（升序），供前端绘制净值曲线。"""
     from ..infrastructure.models import EquitySnapshotModel

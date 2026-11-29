@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Activity, FlaskConical, GitCompareArrows, Globe, LogOut, Settings } from "lucide-react";
+import { Activity, FlaskConical, GitCompareArrows, Globe, LogOut, Settings, WalletCards } from "lucide-react";
 import { api, auth, type LiveStatus } from "@/lib/api";
+import AccountPage from "@/pages/AccountPage";
 import BacktestPage from "@/pages/BacktestPage";
 import ComparePage from "@/pages/ComparePage";
 import ExecutorsPage from "@/pages/ExecutorsPage";
@@ -51,23 +52,23 @@ function Header() {
   }, []);
 
   const tab = ({ isActive }: { isActive: boolean }) =>
-    `px-4 py-2 text-xs tracking-[0.15em] transition-colors border-b-2 cursor-pointer ${
+    `whitespace-nowrap px-3 py-2 text-xs tracking-[0.15em] transition-colors border-b-2 cursor-pointer ${
       isActive
         ? "border-primary text-primary"
         : "border-transparent text-muted-foreground hover:text-foreground"
     }`;
 
   return (
-    <header className="flex h-12 items-center border-b border-border bg-card px-4">
-      <div className="flex items-center gap-2.5">
+    <header className="flex min-h-12 flex-wrap items-center border-b border-border bg-card px-4">
+      <div className="flex h-12 shrink-0 items-center gap-2.5">
         <LogoMark size={28} className="shrink-0 text-primary" />
-        <span className="text-sm font-bold tracking-[0.2em]">
+        <span className="whitespace-nowrap text-sm font-bold tracking-[0.2em]">
           RE<span className="text-primary">·</span>ANCHOR
         </span>
         <span className={`ml-1 ${alive ? "led-live" : "led-off"}`} />
       </div>
 
-      <nav className="ml-10 flex items-center gap-1 self-stretch">
+      <nav className="order-3 flex h-10 w-full items-center gap-1 overflow-x-auto md:order-none md:ml-6 md:h-auto md:w-auto md:self-stretch">
         <NavLink to="/market" className={tab}>
           <span className="inline-flex items-center gap-1.5"><Globe size={13} />大盘</span>
         </NavLink>
@@ -77,20 +78,23 @@ function Header() {
         <NavLink to="/executors" className={tab}>
           <span className="inline-flex items-center gap-1.5"><Activity size={13} />执行器</span>
         </NavLink>
+        <NavLink to="/account" className={tab}>
+          <span className="inline-flex items-center gap-1.5"><WalletCards size={13} />账户</span>
+        </NavLink>
         <NavLink to="/compare" className={tab}>
           <span className="inline-flex items-center gap-1.5"><GitCompareArrows size={13} />对比</span>
         </NavLink>
       </nav>
 
-      <div className="ml-auto flex items-center gap-5 text-[11px] text-muted-foreground">
+      <div className="ml-auto flex h-12 items-center gap-4 text-[11px] text-muted-foreground">
         {live && (
-          <span className="flex items-center gap-1.5">
+          <span className="hidden items-center gap-1.5 lg:flex">
             <span className={live.enabled ? "led-warn" : "led-off"} />
             {live.enabled ? "实盘已启用" : "DRY-RUN"}
             <span className="text-foreground">{live.running_executors}</span> 运行中
           </span>
         )}
-        <span className="num text-muted-foreground">{clock}</span>
+        <span className="num hidden text-muted-foreground xl:inline">{clock}</span>
         <button
           className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"
           onClick={() => setSettingsOpen(true)}
@@ -137,6 +141,7 @@ export default function App() {
           <Route path="/market" element={<MarketPage />} />
           <Route path="/backtest" element={<BacktestPage />} />
           <Route path="/executors" element={<ExecutorsPage />} />
+          <Route path="/account" element={<AccountPage />} />
           <Route path="/compare" element={<ComparePage />} />
           <Route path="*" element={<Navigate to="/backtest" replace />} />
         </Routes>

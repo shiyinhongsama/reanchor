@@ -1,11 +1,12 @@
 # 技术设计文档：ReAnchor 合约量化交易平台
 
-> 版本 0.4（一期实盘链路）· 2026-11
+> 版本 0.6（一期实盘链路）· 2026-11
 > 范围：一期 = 回测 + 实盘执行；二期 = AI Agent 交易助手
 > v0.2 变更：K 线周期最小支持到 1min；交易所适配层改为 Gate.io 优先，基于 ccxt 实现统一接口
 > v0.3 变更：项目定名 ReAnchor；重锚止损支持 v1/v2 双模式（`reanchor_min_bars`）；研究论文归档至 docs/
 > v0.4 变更：Gate 真实下单、运行时设置菜单、账户权益比例定仓、SQLite K 线缓存与最小资金实网联调
 > v0.5 变更：真实开仓/平仓增加持仓回读，止损委托增加生效回读与有限重试，初始保护失败紧急平仓并立即暂停
+> v0.6 变更：新增账户与全持仓只读视图；修正 Gate 账户权益为 total + unrealised_pnl（total 本身不含浮盈）
 >
 > 研究依据：内置策略的完整研究过程（信号定义、参数扫描、跨品种验证、风险缩放、
 > ATR 重锚 v0/v1/v2 对比）见 **[EMA_Slope_Trend_Strategy_Paper.pdf](EMA_Slope_Trend_Strategy_Paper.pdf)**，
@@ -228,7 +229,7 @@ sequenceDiagram
 
 调度实现：每个 running 执行器注册独立 `IntervalTrigger`，起点对齐下一根收盘加偏移；进程重启时从 DB 恢复 running 执行器。每个 Adapter 实例开启 ccxt rate limiter，但当前没有跨实例的全局限频器；普通连续 3 次失败只暂停当前执行器并写入 `circuit_break` 流水。真实持仓或初始保护状态不确定时不等待三次，立即写入 `protection_error` 并暂停，防止下一 tick 重复开仓。
 
-安全闸：运行时设置（SQLite）优先于环境变量；实盘总开关关闭时所有订单强制 dry_run。真实开仓要求已配置 API key，且单笔名义价值不得超过账户权益 × `TP_LIVE_MAX_LEVERAGE`（默认 3x）；执行器自身 `max_leverage` 另在定仓时约束。开仓请求只发一次，持仓核对、初始/重锚止损和平仓确认均最多尝试 3 次；止损回读必须匹配新委托 id 与触发价。初始保护失败会尝试紧急平仓；若紧急平仓也未确认，错误会明确要求人工检查 Gate。策略不设置固定止盈。手动暂停、停止或删除执行器只改变调度状态，**不会自动平仓或撤销交易所已有委托**。当前没有跨执行器汇总杠杆硬顶，账户比例模式需由用户控制比例总额。
+安全闸：运行时设置（SQLite）优先于环境变量；实盘总开关关闭时所有订单强制 dry_run。真实开仓要求已配置 API key，且单笔名义价值不得超过账户权益 × `TP_LIVE_MAX_LEVERAGE`（默认 3x）；执行器自身 `max_leverage` 另在定仓时约束。开仓请求只发一次，持仓核对、初始/重锚止损和平仓确认均最多尝试 3 次；止损回读必须匹配新委托 id 与触发价。初始保护失败会尝试紧急平仓；若紧急平仓也未确认，错误会明确要求人工检查 Gate。策略不设置固定止盈。手动暂停、停止或永久删除执行器都**不会自动平仓或撤销交易所已有委托**；停止保留历史，仅 stopped 可永久删除，永久删除会清理本地配置、信号与权益快照。当前没有跨执行器汇总杠杆硬顶，账户比例模式需由用户控制比例总额。
 
 ### 4.3 二期：AI Agent 交易助手
 
@@ -335,8 +336,10 @@ erDiagram
 | GET | `/api/v1/executors` | 执行器列表（含持仓与权益快照） |
 | PATCH | `/api/v1/executors/{id}` | 改参数 / 启停（running ⇄ paused；不自动平仓） |
 | DELETE | `/api/v1/executors/{id}` | 仅标记 stopped 并摘除调度（需显式 confirm；不自动平仓/撤单） |
+| DELETE | `/api/v1/executors/{id}/permanent` | 仅 stopped 可永久删除；清理本地配置、信号与权益快照（需显式 confirm；不触碰交易所） |
 | GET | `/api/v1/executors/{id}/signals` | 该执行器最近信号流水 |
 | GET | `/api/v1/live/status` | 实盘总状态 |
+| GET | `/api/v1/live/account` | Gate USDT 合约账户与全部实际持仓（只读；未配置返回 configured=false，查询失败返回脱敏 502） |
 | POST | `/api/v1/live/orders` | 手动下单（默认 dry_run） |
 | POST | `/api/v1/backtests/sweep` | 参数扫描（网格 ≤24 组，共享 K 线） |
 | POST | `/api/v1/backtests/walkforward` | Walk-Forward 走步验证（OOS 自动存档） |

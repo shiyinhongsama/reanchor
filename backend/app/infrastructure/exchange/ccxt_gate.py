@@ -237,9 +237,56 @@ class CcxtGateAdapter:
                 "entry_px": float(r.get("entry_price") or 0)}
 
     async def get_equity(self) -> float:
-        # 裸私有接口（fetch_balance 同样会触发 load_markets，一并绕开）
+        # 裸私有接口（fetch_balance 同样会触发 load_markets，一并绕开）。
+        # Gate total 不含未实现盈亏；定仓权益必须包含浮盈，与 account_pct 设计口径一致。
         r = await self._ex.privateFuturesGetSettleAccounts({"settle": "usdt"})
-        return float(r.get("total") or 0.0)
+        return float(r.get("total") or 0.0) + float(r.get("unrealised_pnl") or 0.0)
+
+    async def get_account_snapshot(self) -> dict:
+        """USDT 合约账户与全部实际持仓（只读裸接口，不触发 load_markets）。
+
+        Gate 的 total 是钱包余额，不含未实现盈亏；对外权益统一为 total + unrealised_pnl。
+        持仓数量保留 Gate 原生张数（正多负空），避免为换算币数而逐个请求合约元信息。
+        """
+        account = await self._ex.privateFuturesGetSettleAccounts({"settle": "usdt"})
+        rows = await self._ex.privateFuturesGetSettlePositions(
+            {"settle": "usdt", "holding": True})
+
+        def number(row: dict, key: str) -> float:
+            return float(row.get(key) or 0.0)
+
+        wallet = number(account, "total")
+        unrealised = number(account, "unrealised_pnl")
+        positions = []
+        for row in rows or []:
+            size = int(row.get("size") or 0)
+            if size == 0:
+                continue
+            positions.append({
+                "contract": row.get("contract") or "",
+                "side": "long" if size > 0 else "short",
+                "size": size,
+                "entry_price": number(row, "entry_price"),
+                "mark_price": number(row, "mark_price"),
+                "unrealised_pnl": number(row, "unrealised_pnl"),
+                "leverage": number(row, "leverage"),
+                "cross_leverage_limit": number(row, "cross_leverage_limit"),
+                "liq_price": number(row, "liq_price"),
+                "margin": number(row, "margin"),
+                "value": number(row, "value"),
+            })
+        return {
+            "account": {
+                "currency": account.get("currency") or "USDT",
+                "equity": wallet + unrealised,
+                "wallet_balance": wallet,
+                "available": number(account, "available"),
+                "unrealised_pnl": unrealised,
+                "position_margin": number(account, "position_margin"),
+                "order_margin": number(account, "order_margin"),
+            },
+            "positions": positions,
+        }
 
     async def close(self) -> None:
         await self._ex.close()
