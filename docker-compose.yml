@@ -14,11 +14,15 @@ services:
       TP_SECRET_KEY: ${TP_SECRET_KEY:-reanchor-dev-secret-change-me}
       TP_TOKEN_TTL_HOURS: ${TP_TOKEN_TTL_HOURS:-168}
       TP_LIVE_ENABLED: ${TP_LIVE_ENABLED:-false}
+      TP_LIVE_MAX_LEVERAGE: ${TP_LIVE_MAX_LEVERAGE:-3.0}
       TP_GATE_API_KEY: ${TP_GATE_API_KEY:-}
       TP_GATE_API_SECRET: ${TP_GATE_API_SECRET:-}
       TP_GATE_SANDBOX: ${TP_GATE_SANDBOX:-false}
+      TP_NEWS_PROXY: ${TP_NEWS_PROXY:-}
     volumes:
-      - reanchor-data:/data          # SQLite 与执行器状态持久化
+      - reanchor-data:/data          # SQLite、K线缓存、运行时设置与执行器状态持久化
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # 容器内访问宿主机代理（Linux 也适用）
     healthcheck:
       test: ["CMD", "python", "-c",
              "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]

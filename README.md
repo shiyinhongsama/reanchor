@@ -11,7 +11,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Stage](https://img.shields.io/badge/一期-回测%20%2B%20实盘(dry--run)-22d3ee)
+![Stage](https://img.shields.io/badge/一期-回测%20%2B%20Gate%20实盘-22d3ee)
 
 </div>
 
@@ -28,8 +28,8 @@
 
 - **事件驱动回测引擎**：信号在已收盘 K 线上产生、下一根开盘成交，盘中用 high/low 保守判定止损，从机制上杜绝前视偏差
 - **执行器（Executor）模型**：策略是内置模板，执行器持有参数配置独立运行；资金模式可选固定预算（账面隔离）或账户余额比例（按 Gate 实时权益 × 比例定仓，读取失败退回账面）；bar 收盘触发，连续失败自动熔断（只停自己，不拖累其他执行器）
-- **回测 / 实盘语义一致**：同一套信号逻辑、同一套 `ReanchorStop`，回测引擎与实盘 runner 共享 domain 层
-- **Dry-run 优先 + 真实下单可选**：默认全 dry-run；开启 `TP_LIVE_ENABLED` 并配置 API key 后走 Gate 真实下单——市价 IOC 单、reduce-only 平仓、价格触发止损（重锚=撤旧挂新）、名义价值杠杆硬顶拒单，实际成交价/量记账
+- **回测 / 实盘共用领域逻辑**：同一套信号、仓位公式与 `ReanchorStop`；回测按下一根开盘成交，实盘在收盘偏移后市价执行并按实际成交价/量记账
+- **Dry-run 优先 + 真实下单可选**：默认全 dry-run；通过顶栏 ⚙ 或环境变量开启实盘总开关并配置 API key 后走 Gate 真实下单——市价 IOC 单、reduce-only 平仓、价格触发止损（重锚=撤旧挂新）、单笔名义价值杠杆硬顶拒单
 - **大盘总览**：恐慌贪婪指数、涨跌家数、按 24h 成交额的热力图，60 秒缓存
 - **新闻情绪**：多源 RSS 定时采集（CoinDesk / Cointelegraph / The Block / Decrypt），CryptoBERT 打标多/空/中，24h 半衰期加权情绪分；两级去重，单源失败不阻塞
 - **研究工具链**：参数扫描、Walk-Forward 走步验证（OOS 结果自动存档）、定投模拟器（份额法 nav 记账）、成本敏感性网格（费率 × 滑点）
@@ -73,8 +73,10 @@ docker compose up -d --build
 ```
 
 - 前端 nginx 托管静态产物并把 `/api` 反代到后端，单端口对外
-- SQLite 与执行器状态持久化在命名卷 `reanchor-data`，重建容器不丢数据
-- 默认全 dry-run；真实下单需同时配置 `TP_LIVE_ENABLED=true` 与 Gate API 凭证
+- SQLite、K 线缓存、运行时设置与执行器状态持久化在命名卷 `reanchor-data`，重建容器不丢数据
+- 默认全 dry-run；真实下单需同时开启实盘总开关并配置 Gate API 凭证，可在顶栏 ⚙ 设置，也可用 `.env` 初始化
+- `TP_LIVE_MAX_LEVERAGE` 控制真实开仓的单笔名义价值硬顶（默认 3x）；`TP_NEWS_PROXY` 可配置 RSS / 模型下载代理
+- 顶栏 ⚙ 保存到 SQLite 的运行时配置优先于环境变量；修改 `.env` 不会覆盖已经入库的值
 
 开发模式（源码热挂载 + Vite dev server）：
 
@@ -157,22 +159,36 @@ reanchor/
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `TP_LIVE_ENABLED` | `false` | 实盘总开关；关闭时所有订单 dry-run |
+| `TP_LIVE_MAX_LEVERAGE` | `3.0` | 真实开仓的单笔名义价值硬顶：账户权益 × 此值；与执行器自身 `max_leverage` 同时约束 |
 | `TP_GATE_API_KEY` / `TP_GATE_API_SECRET` | 空 | Gate.io API 凭证 |
 | `TP_GATE_SANDBOX` | `false` | 使用 Gate 测试网 |
 | `TP_ADMIN_PASSWORD` | `reanchor` | 登录密码（单用户模式，部署务必修改） |
 | `TP_SECRET_KEY` | 开发默认值 | 令牌签名密钥（修改后旧令牌全部失效） |
 | `TP_TOKEN_TTL_HOURS` | `168` | 登录令牌有效期（小时） |
-| `TP_NEWS_PROXY` | 空 | 新闻 RSS / 模型下载代理（如 `http://127.0.0.1:7897`），直连失败时自动回退 |
+| `TP_NEWS_PROXY` | 空 | 新闻 RSS / 模型下载代理（如 `http://127.0.0.1:7897`），直连失败时自动回退；容器内访问宿主机代理通常用 `host.docker.internal` |
+
+> 运行时保存的 Gate secret 以明文存于 SQLite，接口不会回显。请保护主机与 `reanchor-data` 数据卷；公网部署还应配置 HTTPS、IP 白名单，并关闭 API key 的提现权限。
+
+## 💰 资金与复利口径
+
+- **固定预算 `fixed`**：预算是初始账面资金；平仓盈亏和手续费计入账面现金，下次按「现金 + 浮盈」定仓，因此会在交易之间自动复利。
+- **账户比例 `account_pct`**：新开仓按「Gate 账户实时权益 × `equity_pct`」定仓；账户权益包含全账户已实现盈亏和浮盈，不再叠加本执行器浮盈。读取失败时退回账面权益。
+- **不在持仓中自动加仓**：浮盈只会影响后续新开仓；ATR 重锚只调整止损。最终数量仍受 ATR 止损距离、VT 系数和杠杆上限约束。
+- **多执行器共享账户**：账户比例包含手动交易和其他执行器的盈亏；当前没有跨执行器汇总风险硬顶，建议各执行器比例合计不超过 100%，并预留强平缓冲。
+- **暂停/停止不会自动平仓**：删除执行器仅将其标记为 `stopped`；真实持仓和交易所止损委托需在 Gate 核对并处理。
+
+实盘上线与最小资金联调步骤见 **[实盘操作手册](docs/实盘操作手册.md)**。
 
 ## 🗺 Roadmap
 
-- [x] 一期：回测引擎 + 执行器 + 终端风工作台（dry-run 实盘）
+- [x] 一期：回测引擎 + 执行器 + 终端风工作台（dry-run + Gate 真实下单）
 - [x] 研究工具链：参数扫描、Walk-Forward、定投模拟、成本敏感性
 - [x] 大盘总览：FNG 恐慌贪婪 + 成交额热力图
 - [x] 新闻情绪：多源 RSS 采集 + CryptoBERT 打标 + 时间衰减聚合
 - [x] 新闻情绪接入执行器预警（与 FNG 双指标联动）
-- [x] 真实下单（Gate.io 合约：总开关 + API key + 杠杆硬顶 + reduce-only 平仓）- [ ] 二期：AI Agent 交易助手（对话式策略分析、监控与调参建议）
-- [ ] 多策略并行与组合层净值
+- [x] 真实下单（Gate.io 合约：总开关 + API key + 杠杆硬顶 + reduce-only 平仓）
+- [ ] 二期：AI Agent 交易助手（对话式策略分析、监控与调参建议）
+- [ ] 跨执行器组合层净值与总风险预算
 
 ## ⚠️ 免责声明
 

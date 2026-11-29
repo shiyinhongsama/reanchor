@@ -9,6 +9,7 @@ services:
       - TP_ENV=dev
       - TP_LIVE_ENABLED=false        # 实盘总开关，默认关
       - TP_GATE_SANDBOX=false
+      - TP_NEWS_PROXY=${TP_NEWS_PROXY:-}
     volumes:
       - ./backend:/app               # 开发期热挂载
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

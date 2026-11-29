@@ -1,9 +1,10 @@
 # 技术设计文档：ReAnchor 合约量化交易平台
 
-> 版本 0.3（一期骨架）· 2026-11
+> 版本 0.4（一期实盘链路）· 2026-11
 > 范围：一期 = 回测 + 实盘执行；二期 = AI Agent 交易助手
 > v0.2 变更：K 线周期最小支持到 1min；交易所适配层改为 Gate.io 优先，基于 ccxt 实现统一接口
 > v0.3 变更：项目定名 ReAnchor；重锚止损支持 v1/v2 双模式（`reanchor_min_bars`）；研究论文归档至 docs/
+> v0.4 变更：Gate 真实下单、运行时设置菜单、账户权益比例定仓、SQLite K 线缓存与最小资金实网联调
 >
 > 研究依据：内置策略的完整研究过程（信号定义、参数扫描、跨品种验证、风险缩放、
 > ATR 重锚 v0/v1/v2 对比）见 **[EMA_Slope_Trend_Strategy_Paper.pdf](EMA_Slope_Trend_Strategy_Paper.pdf)**，
@@ -14,9 +15,9 @@
 ## 1. 设计目标与非目标
 
 **目标**
-1. 回测与实盘**共用同一份策略代码与执行语义**（信号在已收盘 K 线产生、下一根开盘价成交）——研究阶段最大的教训是回测口径漂移，平台从架构上消除它；
-2. 策略可插拔：实现 4 个方法即可接入回测、实盘与未来的参数扫描；
-3. 实盘默认安全：逐仓、3x 杠杆上限、dry-run 默认、实盘总开关默认关闭；
+1. 回测与实盘**共用同一份策略代码、仓位公式与止损状态机**：信号只读已收盘 K 线；回测在下一根开盘成交，实盘在收盘安全偏移后以市价执行并记录实际成交价/量，明确保留这一执行差异；
+2. 策略可插拔：实现 4 个方法即可接入回测、实盘与参数扫描；
+3. 实盘默认安全：dry-run 默认、实盘总开关默认关闭、真实开仓受单笔名义价值杠杆硬顶（默认 3x）；逐仓与杠杆档位需在 Gate 账户端核对，当前 Adapter 不主动修改账户模式；
 4. 二期 AI Agent 以只读工具起步（查询/解释/监控），写操作（下单/改参数）必须人工确认。
 
 **非目标（一期）**
@@ -83,24 +84,28 @@ backend/app/
 └── infrastructure/    # ExchangeAdapter 统一接口 + ccxt 实现（Gate.io）、持久化、事件总线
 ```
 
-### 3.0 交易所适配层（infrastructure/exchange.py）
+### 3.0 交易所适配层（infrastructure/exchange/ccxt_gate.py）
 
-平台定义自己的最小统一接口（Port），底层用 **ccxt.async_support** 实现（Adapter），避免与任何一家交易所的 API 耦合：
+平台定义自己的最小统一接口（Port），底层用 **ccxt.async_support** 实现（Adapter），避免业务层直接依赖交易所 API：
 
 ```python
 class ExchangeAdapter(Protocol):
-    async def klines(self, symbol, timeframe, start, end) -> DataFrame   # 统一返回 UTC ms 时间戳 OHLCV
-    async def place_order(self, symbol, side, qty, *, dry_run) -> OrderResult
-    async def set_stop(self, symbol, stop_px) -> None
-    async def get_position(self, symbol) -> Position | None
+    async def klines(self, symbol, timeframe, since_ms, until_ms) -> DataFrame  # UTC OHLCV
+    async def place_order(self, symbol, side, qty, *, dry_run=True) -> dict
+    async def set_stop(self, symbol, stop_px, *, dry_run=True) -> dict
+    async def get_position(self, symbol) -> dict | None
     async def get_equity(self) -> float
+    async def close(self) -> None
 ```
 
 - 一期实现 `CcxtGateAdapter`（ccxt 的 `gate` 交易所 id，合约用 `defaultType: "swap"`）；
-- 接入新交易所 = 新增一个 ccxt 交易所 id 的配置，接口不变；
-- 选 ccxt 而非裸封装 Gate.io REST：统一接口与鉴权已由 ccxt 维护，我们不重写轮子；ccxt 的坑（各交易所字段差异、限频）被隔离在适配层内部，domain/services 永远只看到平台的统一模型。
+- 行情、账户、持仓和订单均通过 ccxt 暴露的 Gate 裸公共/私有方法访问，绕开高级接口隐式 `load_markets` 全量拉取导致的超时；鉴权、签名和限频仍由 ccxt 负责；
+- 真实开仓是 `price=0 + IOC` 市价单，平仓按交易所实际持仓发送 reduce-only 单；止损是价格触发委托，重锚时撤旧挂新；Gate 的合约张数通过单合约公共接口的 `quanto_multiplier` 与币数互换；
+- 接入新交易所需要新增同接口 Adapter，并单独处理合约乘子、持仓方向和止损委托语义，**不是仅修改 ccxt 交易所 id**。
 
-**K 线周期支持**：`1m 5m 15m 30m 1h 2h 4h 6h 8h 12h 1d 2d 1w`。交易所原生支持的周期直接拉取（Gate.io 支持 1m–1d），非原生周期（如 2d）由适配层从最近的原生小周期重采样——重采样逻辑在适配层内完成，回测引擎拿到的永远是目标周期的完整 K 线。注意 1m 长区间数据量大（3 年 ≈ 160 万根），回测任务按 `(symbol, timeframe, start, end)` 做本地 parquet 缓存。
+**K 线周期支持**：`1m 5m 15m 30m 1h 2h 4h 6h 8h 12h 1d 2d 1w`。交易所原生支持的周期直接拉取（Gate.io 支持 1m–1d），非原生周期（如 2d）由适配层从最近的原生小周期重采样——重采样逻辑在适配层内完成，回测引擎拿到的永远是目标周期的完整 K 线。注意 1m 长区间数据量大（3 年 ≈ 160 万根）。
+
+**K 线本地缓存**：按 `(symbol, timeframe, open_time)` 存入 SQLite；命中历史段后只补拉尾部增量，仅将已收盘 bar 入库，尾部 2 根每次回拉校验并按主键覆盖。缓存读写异常降级为交易所直拉，不中断回测或执行器；一期不主动修复区间内部的历史空洞。
 
 ### 3.1 策略与执行器（核心概念模型）
 
@@ -112,8 +117,9 @@ class ExchangeAdapter(Protocol):
   ▼  用户实例化：选策略 → 填参数 → 绑品种/资金
 执行器 Executor（持久化，平台核心实体）
   │  持有：strategy_name、params（覆盖默认值）、symbol、timeframe、
-  │        风险预算（equity 上限 / risk_frac）、enabled
-  ▼  生命周期：created → running ⇄ paused → stopped
+  │        equity_budget、equity_mode / equity_pct、risk_frac、vol_target、
+  │        max_leverage、status、state（现金 / 持仓 / 熔断计数）
+  ▼  生命周期：created → running ⇄ paused → stopped（停止不自动平仓）
 回测 = 执行器配置的一次性运行（不建持久实体，用完即弃）
 实盘 = 执行器的持续运行（持仓、止损、权益都挂在执行器名下）
 ```
@@ -138,10 +144,12 @@ class Strategy(Protocol):
 与验证研究的规则逐条对应：
 
 ```
-risk = equity × risk_frac × vt_scalar          # vt_scalar = clamp(VT/σ_20d, 0.25, 2.5)
-qty  = min(risk / (3×ATR14), equity × 3x / price)
+risk = equity × risk_frac × vt_scalar          # vt_scalar = clamp(VT/σ_20bars, 0.25, 2.5)
+qty  = min(risk / (atr_mult×ATR14), equity × max_leverage / price)
 止损 = ReanchorStop：ATR 重锚，两种模式由 reanchor_min_bars 选择
 ```
+
+定仓权益与复利：`fixed` 模式用「账面现金 + 本执行器浮盈」，平仓盈亏和手续费进入下一次定仓；`account_pct` 模式用「Gate 账户实时权益 × `equity_pct`」，账户权益已含全账户浮盈，不重复叠加。两种模式都只在后续新开仓时复投，不因浮盈自动给已有仓位加仓。真实开仓另受账户权益 × `TP_LIVE_MAX_LEVERAGE` 的单笔名义价值硬顶。
 
 **重锚止损双模式**（`ReanchorStop`，由回测引擎与实盘 runner 共享）：
 
@@ -183,38 +191,36 @@ sequenceDiagram
 
 ### 4.2 实盘执行循环（一期：按周期收盘后触发）
 
-实盘不需要实时撮合——**在每根 K 线收盘后触发一次信号循环**，与策略周期匹配。日线策略每日 00:05 UTC 跑一次即可；1min 级别策略则每分钟收盘后触发（一期用 REST 轮询确认收盘，二期再评估 WebSocket 推送）。
+实盘不需要实时撮合——**在每根 K 线收盘后触发一次信号循环**，与策略周期匹配。安全偏移为周期的 1%，夹在 5～300 秒：1min 在收盘后 5 秒触发，1d 在每日 00:05 UTC 触发。信号只读已收盘 K 线，真实单按市价成交，因此实际成交价与回测的下一根开盘价可能有滑点差异。
 
 ```mermaid
 sequenceDiagram
-    participant S as 调度器（按 timeframe 收盘后触发）
-    participant L as LiveExecutor
-    participant ST as 执行器实例（内存中按执行器恢复策略+参数）
-    participant EX as ExchangeAdapter（Gate.io）
-    participant N as 通知（二期：Agent/推送）
+    participant S as APScheduler IntervalTrigger
+    participant L as live_runner.tick
+    participant ST as 策略 + ReanchorStop
+    participant EX as CcxtGateAdapter
+    participant DB as SQLite 状态/快照/流水
 
-    loop 每个 enabled 的执行器
-        S->>L: bar 收盘触发
-        L->>EX: 拉取最新 K 线 + 该执行器的持仓/权益
-        L->>ST: exit_signal?（持仓时）
-        alt 斜率翻转
-            L->>EX: 市价平仓
-        else 继续持有
-            L->>ST: ReanchorStop.update(收盘, ATR)
-            L->>EX: 调整止损委托价
+    loop 每个 status=running 的执行器
+        S->>L: bar 收盘 + 安全偏移
+        L->>EX: 拉取最新 K 线；account_pct 时读取账户实时权益
+        L->>ST: 只用已收盘 bar 计算 exit / entry / ATR / slope
+        alt 有持仓且斜率翻转
+            L->>EX: reduce-only 市价平仓（以交易所实际持仓为准）
+        else 有持仓且继续持有
+            L->>ST: ReanchorStop.update(收盘, ATR, 斜率同向)
+            L->>EX: 止损价变化时撤旧挂新
+        else 空仓且有入场信号
+            L->>L: position_size(定仓权益, ATR, VT, max_leverage)
+            L->>EX: 市价开仓 + 挂初始止损
         end
-        L->>ST: entry_signal?（空仓时）
-        alt 有信号
-            L->>L: position_size(equity, 3×ATR, VT)
-            L->>EX: 开盘市价开仓 + 挂初始止损
-        end
-        L->>N: 本 bar 操作摘要
+        L->>DB: 保存现金/持仓、权益快照与信号解释流水
     end
 ```
 
-调度实现：APScheduler 按执行器 timeframe 注册 cron（1min → `* * * * *` 偏移 5 秒；1d → 每日 00:05 UTC）。同一进程内多个执行器串行执行，避免触发交易所限频（Gate.io 合约 REST 约 10 次/秒/账户，批量操作间加 ccxt 的 rate limiter）。
+调度实现：每个 running 执行器注册独立 `IntervalTrigger`，起点对齐下一根收盘加偏移；进程重启时从 DB 恢复 running 执行器。每个 Adapter 实例开启 ccxt rate limiter，但当前没有跨实例的全局限频器；连续 3 次失败只暂停当前执行器并写入 `circuit_break` 流水。
 
-安全闸（一期硬编码）：`TP_LIVE_ENABLED=false` 时所有下单强制 dry_run；单笔名义价值 > 权益×3 拒绝；连续 3 次下单失败自动暂停该执行器并告警（不影响其他执行器）。
+安全闸：运行时设置（SQLite）优先于环境变量；实盘总开关关闭时所有订单强制 dry_run。真实开仓要求已配置 API key，且单笔名义价值不得超过账户权益 × `TP_LIVE_MAX_LEVERAGE`（默认 3x）；执行器自身 `max_leverage` 另在定仓时约束。暂停、停止或删除执行器只改变调度状态，**不会自动平仓或撤销交易所已有委托**。当前没有跨执行器汇总杠杆硬顶，账户比例模式需由用户控制比例总额。
 
 ### 4.3 二期：AI Agent 交易助手
 
@@ -262,9 +268,14 @@ erDiagram
         string symbol
         string timeframe
         json params
-        float equity_budget
+        float equity_budget "初始账面资金"
+        string equity_mode "fixed/account_pct"
+        float equity_pct "账户权益使用比例"
         float risk_frac
+        float vol_target
+        float max_leverage
         string status
+        json state "现金/持仓/熔断计数"
         datetime created_at
     }
     BACKTEST_JOB {
@@ -296,11 +307,11 @@ erDiagram
     }
 ```
 
-执行器的权益核算：单用户单交易所账户下，多个执行器共享一个 Gate.io 合约账户，按 `equity_budget` 做**账面隔离**——每个执行器记账自己的权益曲线与持仓，平台保证 Σ(执行器风险敞口) ≤ 账户总权益 × 3x 杠杆硬顶。
+执行器的权益核算：单用户单交易所账户下，多个执行器共享一个 Gate.io 合约账户。每个执行器按自己的初始预算记录现金、持仓和权益快照；这只是**账面隔离**，不是交易所层面的资金隔离。
 
-资金模式（`equity_mode`）：`fixed`=上述固定预算账面隔离；`account_pct`=开仓定仓基数改用「账户实时权益 × `equity_pct`」（适合单执行器真实盘，账户权益已含浮盈，不再叠加本执行器浮盈；读取失败退回账面口径，不阻塞信号）。权益快照与账面曲线仍按固定预算口径记录，供两种模式统一展示。
+资金模式（`equity_mode`）：`fixed` 使用「账面现金 + 本执行器浮盈」定仓；`account_pct` 使用「账户实时权益 × `equity_pct`」（账户权益已含全账户浮盈，不再叠加本执行器浮盈；读取失败退回账面口径，不阻塞信号）。两种模式的权益快照仍统一按执行器账面口径记录。真实开仓只有**单笔**名义价值 ≤ 当前账户权益 × `TP_LIVE_MAX_LEVERAGE` 的硬顶，不保证多执行器合计风险敞口低于某个全局上限；账户比例合计建议 ≤100% 并预留强平缓冲。
 
-一期可用 SQLite（`TP_DATABASE_URL`），迁移 Postgres 仅换连接串。
+一期使用 SQLite（`TP_DATABASE_URL`）。`executors` 后加的 `equity_mode / equity_pct` 列由 `init_db` 通过 PRAGMA 检查与幂等 ALTER TABLE 完成轻量迁移；Postgres 目前只是连接串层面的备选，正式切换前需验证轻量迁移和 SQL 方言。
 
 ## 6. API 一览（一期）
 
@@ -312,10 +323,10 @@ erDiagram
 | GET | `/api/v1/backtests/{id}/equity` | 净值曲线 |
 | GET | `/api/v1/backtests/{id}/trades` | 交易明细 |
 | GET | `/api/v1/strategies` | 策略模板列表与参数 schema |
-| POST | `/api/v1/executors` | 从策略模板创建执行器（symbol/timeframe/params/风险预算） |
+| POST | `/api/v1/executors` | 从策略模板创建执行器（含资金模式、风险、VT 与杠杆参数） |
 | GET | `/api/v1/executors` | 执行器列表（含持仓与权益快照） |
-| PATCH | `/api/v1/executors/{id}` | 改参数 / 启停（running ⇄ paused） |
-| DELETE | `/api/v1/executors/{id}` | 停止并平仓（需显式 confirm） |
+| PATCH | `/api/v1/executors/{id}` | 改参数 / 启停（running ⇄ paused；不自动平仓） |
+| DELETE | `/api/v1/executors/{id}` | 仅标记 stopped 并摘除调度（需显式 confirm；不自动平仓/撤单） |
 | GET | `/api/v1/executors/{id}/signals` | 该执行器最近信号流水 |
 | GET | `/api/v1/live/status` | 实盘总状态 |
 | POST | `/api/v1/live/orders` | 手动下单（默认 dry_run） |
@@ -336,7 +347,7 @@ erDiagram
 | # | 决策 | 理由 |
 |---|---|---|
 | 1 | 回测与实盘共用 domain 层 | 研究阶段的最大风险是回测/实盘行为漂移，架构上强制同源 |
-| 2 | 信号只用已收盘 K 线，下一根开盘价成交 | 防前视偏差；已在研究中验证此口径下策略仍盈利 |
+| 2 | 信号只用已收盘 K 线；回测按下一根开盘价，实盘按收盘偏移后的实际市价成交 | 防前视偏差；回测口径已验证，实盘单独记录成交差异，不把两种成交价混为一谈 |
 | 3 | 实盘按"K 线收盘后触发"而非实时流 | 与策略周期匹配，从 1min 到 1d 同一套机制；二期再评估 WebSocket |
 | 4 | dry_run 默认 + 总开关 + 杠杆硬顶 | 实盘错误的代价不对称，宁可麻烦不可裸奔 |
 | 5 | 策略参数集中到 StrategyParams | 平台扫描/滚动起点检验等研究流程可以直接在平台上复现 |
@@ -353,7 +364,10 @@ erDiagram
 
 **一期（回测 + 实盘）**
 - [x] 项目骨架 / domain 层 / 回测引擎（已对齐研究基线 v1/v2）/ REST API 骨架
-- [x] Gate.io 适配层（ccxt 裸接口 K 线 + 重试；真实下单保留占位）+ 执行器 CRUD/持久化
+- [x] Gate.io 适配层（裸公共/私有接口：K 线、账户、持仓、真实订单与止损）+ 执行器 CRUD/持久化
+- [x] 顶栏设置菜单（Gate 凭证脱敏回显 / secret 只写不读 / 连接测试 / 实盘开关二次确认，SQLite 覆盖 env 且免重启）
+- [x] 执行器资金模式（固定账面预算 / 账户实时权益比例，交易间复利，读取失败退回账面）
+- [x] 最小资金实网联调（`scripts/live_smoke.py --confirm-real`：1 张 BTC 开平仓、持仓/止损核对、finally 清理）
 - [x] 实盘执行器调度（按周期收盘触发 + tick 状态机 + 信号流水 + 失败熔断）
 - [x] 重锚止损 v1/v2 双模式（`reanchor_min_bars`，与研究脚本逐 bar 对账一致）
 - [x] 前端回测工作台 + 执行器管理界面（暗色终端风，React + shadcn/ui）
