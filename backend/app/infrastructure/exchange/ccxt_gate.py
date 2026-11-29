@@ -209,8 +209,13 @@ class CcxtGateAdapter:
 
     async def get_position(self, symbol: str) -> dict | None:
         # 裸私有接口（同决策 #12：避开 fetch_position 隐式 load_markets 的全量拉取）
-        r = await self._ex.privateFuturesGetSettlePositionsContract(
-            {"settle": "usdt", "contract": gate_contract(symbol)})
+        try:
+            r = await self._ex.privateFuturesGetSettlePositionsContract(
+                {"settle": "usdt", "contract": gate_contract(symbol)})
+        except Exception as e:  # noqa: BLE001 - Gate 单仓模式下无持仓会报 POSITION_NOT_FOUND
+            if "POSITION_NOT_FOUND" in str(e):
+                return None
+            raise
         size = int(r.get("size") or 0)
         if size == 0:
             return None

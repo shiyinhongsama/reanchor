@@ -163,6 +163,21 @@ def test_set_stop_replace_semantics():
     print("set_stop tests passed")
 
 
+def test_position_not_found():
+    class NotFoundEx(FakeEx):
+        async def privateFuturesGetSettlePositionsContract(self, params):
+            raise Exception('gate {"label":"POSITION_NOT_FOUND"}')
+    a = _adapter(NotFoundEx())
+    assert asyncio.run(a.get_position("BTCUSDT")) is None   # 无持仓=正常，不算错误
+
+    class AuthEx(FakeEx):   # 其他异常（如鉴权失败）必须上抛，不得吞掉
+        async def privateFuturesGetSettlePositionsContract(self, params):
+            raise Exception('gate {"label":"INVALID_KEY"}')
+    a2 = _adapter(AuthEx())
+    _raises(Exception, lambda: asyncio.run(a2.get_position("BTCUSDT")), match="INVALID_KEY")
+    print("position-not-found tests passed")
+
+
 if __name__ == "__main__":
     test_dry_run_untouched()
     test_no_api_key_rejected()
@@ -171,4 +186,5 @@ if __name__ == "__main__":
     test_min_size()
     test_close_reduce_only()
     test_set_stop_replace_semantics()
+    test_position_not_found()
     print("real orders tests passed")

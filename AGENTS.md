@@ -32,7 +32,7 @@ npm run build                                 # 提交前必跑
 5. **K线缓存**：只入库已收盘 K 线，尾部 2 根每次回拉校验；读写异常须降级为直拉，不得中断主流程。
 6. **新闻/情绪管道**：RSS 源失败不阻塞其他源；CryptoBERT 加载失败降级为不打分，新闻照常年入库；模型缓存命中时置 `HF_HUB_OFFLINE=1` 短路联网检查（须在 import transformers 前）；聚合统一用朴素 UTC datetime。
 7. **代理**：Gate API 直连可用；coindesk RSS 与 huggingface.co 需代理（`TP_NEWS_PROXY`），采集层直连失败自动回退代理。
-8. **真实下单安全闸**：默认 dry_run；真实单必须同时满足实盘总开关开启 + API key + 名义价值 ≤ 权益 × `live_max_leverage`；平仓一律 reduce_only 且以交易所实际持仓为准；止损=价格触发委托撤旧挂新（幂等）。`test_real_orders` 用 FakeEx 覆盖全部安全路径，改下单逻辑必须先复跑。
+8. **真实下单安全闸**：默认 dry_run；真实单必须同时满足实盘总开关开启 + API key + 名义价值 ≤ 权益 × `live_max_leverage`；平仓一律 reduce_only 且以交易所实际持仓为准；止损=价格触发委托撤旧挂新（幂等）。`test_real_orders` 用 FakeEx 覆盖全部安全路径，改下单逻辑必须先复跑。Gate 无持仓时持仓接口报 `POSITION_NOT_FOUND`（视为 None，其他异常必须上抛）；账户/持仓全走裸私有接口（ccxt 高级接口隐式 load_markets 会超时）。最小数量实网联调脚本：`scripts/live_smoke.py --confirm-real`（真实资金，预检有仓位即中止，finally 强制平仓+撤委托）。
 9. **运行时设置**：`settings_service`（settings 表，DB 覆盖 `TP_` env，保存即生效）。secret 只写不读、留空保留原值；`exchange_config(sf)` 必须传入调用方模块的 `SessionLocal` 以保测试隔离；`main.py` 里路由模块须别名 `settings_api`（与 `settings = get_settings()` 撞名）。
 
 ## 验证流程
