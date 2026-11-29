@@ -245,6 +245,8 @@ export interface Executor {
   timeframe: string;
   params: Record<string, number | string>;
   equity_budget: number;
+  equity_mode: "fixed" | "account_pct";
+  equity_pct: number;
   risk_frac: number;
   vol_target: number;
   max_leverage: number;
@@ -267,6 +269,8 @@ export interface ExecutorCreate {
   timeframe: string;
   params: Record<string, number | string>;
   equity_budget: number;
+  equity_mode?: "fixed" | "account_pct";
+  equity_pct?: number;
   risk_frac: number;
   vol_target: number;
   max_leverage: number;

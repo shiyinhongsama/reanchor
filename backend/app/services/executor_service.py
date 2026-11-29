@@ -13,7 +13,6 @@ import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.config import get_settings
 from ..domain.sizing import SizingConfig, position_size, vt_scalar
 from ..domain.strategy import StrategyParams
 from ..domain.timeframes import TIMEFRAMES, timeframe_ms
@@ -70,6 +69,8 @@ async def create_executor(session: AsyncSession, req: ExecutorCreate) -> Executo
         timeframe=req.timeframe,
         params=params,
         equity_budget=req.equity_budget,
+        equity_mode=req.equity_mode,
+        equity_pct=req.equity_pct,
         risk_frac=req.risk_frac,
         vol_target=req.vol_target,
         max_leverage=req.max_leverage,
@@ -187,12 +188,19 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     since_ms = now_ms - _WARMUP_BARS * tf_ms
 
-    settings = get_settings()
-    adapter = CcxtGateAdapter(settings.gate_api_key, settings.gate_api_secret,
-                              settings.gate_sandbox)
+    from . import settings_service as ss
+    cfg = await ss.exchange_config(SessionLocal)   # 运行时凭证（DB 优先），与 live_runner 一致
+    adapter = CcxtGateAdapter(cfg["api_key"], cfg["api_secret"], cfg["sandbox"])
     try:
         bars = await bars_service.get_bars(SessionLocal, adapter, m.symbol,
                                            m.timeframe, since_ms, now_ms)
+        # account_pct 模式：读账户实时权益作为定仓基数（只读操作；失败退回账面口径）
+        account_equity = None
+        if m.equity_mode == "account_pct":
+            try:
+                account_equity = await adapter.get_equity()
+            except Exception:  # noqa: BLE001 - 无凭证或读取失败时退回账面预算，不阻塞信号
+                account_equity = None
     finally:
         await adapter.close()
 
@@ -220,13 +228,20 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     close = float(row.close)
     atr_mult = params.get("atr_mult", 3.0)
 
-    # 定仓基数：账面权益（现金 + 持仓浮盈），与回测的复利口径一致；无记账历史时退回预算
+    # 定仓基数：默认账面权益（现金 + 持仓浮盈），与回测的复利口径一致；无记账历史时退回预算。
+    # account_pct 模式：改用「账户实时权益 × 比例」（账户权益已含全部浮盈，不再叠加本执行器浮盈）。
     st = m.state or {}
     cash = float(st.get("cash", m.equity_budget))
     unreal = 0.0
     if pos and pos.get("entry_px"):
         unreal = pos["qty"] * (close - float(pos["entry_px"])) * int(pos["side"])
     equity_now = cash + unreal
+    basis_note = f"账面权益 {equity_now:.2f}"
+    if m.equity_mode == "account_pct" and account_equity:
+        equity_now = account_equity * m.equity_pct
+        basis_note = f"账户权益 {account_equity:.2f} × {m.equity_pct:.0%} = {equity_now:.2f}"
+    elif m.equity_mode == "account_pct":
+        basis_note = f"账户权益读取失败，退回账面权益 {equity_now:.2f}"
 
     cfg = SizingConfig(risk_frac=m.risk_frac, max_leverage=m.max_leverage,
                        vol_target=m.vol_target, bars_per_year=bpy)
@@ -261,6 +276,6 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
         atr=round(atr, 2) if atr else None,
         slope=round(slope, 4) if slope else None,
         dry_run=True,
-        note=f"dry-run：按账面权益 {equity_now:.2f} 定仓，VT×{scalar:.2f}；信号基于最近已收盘 bar",
+        note=f"dry-run：按{basis_note}定仓，VT×{scalar:.2f}；信号基于最近已收盘 bar",
         explain=explain,
     )

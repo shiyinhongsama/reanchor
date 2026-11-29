@@ -118,7 +118,37 @@ async def _main():
     test_timeframe_table()
     eid = await _crud()
     await _signal(eid)
+    await _equity_mode()
     print("executor tests passed")
+
+
+class FakeAdapterWithEquity(FakeAdapter):
+    async def get_equity(self):
+        return 10000.0
+
+
+async def _equity_mode():
+    """account_pct 模式：有账户权益时按 权益×比例 定仓；读取失败退回账面不阻塞。"""
+    import app.infrastructure.exchange.ccxt_gate as gate_mod
+    async with Session() as s:
+        m = await svc.create_executor(s, ExecutorCreate(
+            symbol="BTCUSDT", timeframe="1d", equity_mode="account_pct", equity_pct=0.5))
+        assert m.equity_mode == "account_pct" and m.equity_pct == 0.5
+        eid = m.id
+        m = await svc.update_executor(s, eid, ExecutorUpdate(equity_pct=0.25))
+        assert m.equity_pct == 0.25
+
+        svc.SessionLocal = Session
+        gate_mod.CcxtGateAdapter = FakeAdapter            # 无 get_equity → 退回账面
+        sig = await svc.compute_signal(s, eid)
+        assert "退回账面" in sig.note
+
+        gate_mod.CcxtGateAdapter = FakeAdapterWithEquity  # 有账户权益 → 10000 × 25%
+        sig2 = await svc.compute_signal(s, eid)
+        assert "账户权益 10000.00 × 25% = 2500.00" in sig2.note, sig2.note
+        if sig2.entry_signal:                             # 有入场信号时 qty 应确实按新基数算出
+            assert sig2.suggested_qty > 0
+    print("equity mode tests passed")
 
 
 if __name__ == "__main__":

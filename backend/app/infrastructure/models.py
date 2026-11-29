@@ -29,6 +29,9 @@ class ExecutorModel(Base):
     timeframe: Mapped[str] = mapped_column(String(8))
     params: Mapped[dict] = mapped_column(JSON, default=dict)
     equity_budget: Mapped[float] = mapped_column(Float)
+    # 资金模式：fixed=固定预算（账面隔离）；account_pct=按账户实时权益 × equity_pct 定仓
+    equity_mode: Mapped[str] = mapped_column(String(16), default="fixed")
+    equity_pct: Mapped[float] = mapped_column(Float, default=1.0)
     risk_frac: Mapped[float] = mapped_column(Float, default=0.05)
     vol_target: Mapped[float] = mapped_column(Float, default=0.25)
     max_leverage: Mapped[float] = mapped_column(Float, default=3.0)

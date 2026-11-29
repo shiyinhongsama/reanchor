@@ -189,6 +189,10 @@ class ExecutorCreate(BaseModel):
     timeframe: str = Field(default="1d", pattern=_TF_PATTERN)
     params: dict = Field(default_factory=dict, description="参数覆盖值，未给定的用策略默认值")
     equity_budget: float = Field(default=1000.0, gt=0, description="账面隔离的资金预算（USDT）")
+    equity_mode: str = Field(default="fixed", pattern="^(fixed|account_pct)$",
+                             description="fixed=固定预算；account_pct=按账户实时权益比例定仓")
+    equity_pct: float = Field(default=1.0, gt=0, le=1.0,
+                              description="account_pct 模式下使用账户权益的比例（0-1）")
     risk_frac: float = Field(default=0.05, gt=0, le=0.5)
     vol_target: float = Field(default=0.25, ge=0)
     max_leverage: float = Field(default=3.0, gt=0, le=10)
@@ -198,6 +202,8 @@ class ExecutorUpdate(BaseModel):
     name: str | None = None
     params: dict | None = None
     equity_budget: float | None = Field(default=None, gt=0)
+    equity_mode: str | None = Field(default=None, pattern="^(fixed|account_pct)$")
+    equity_pct: float | None = Field(default=None, gt=0, le=1.0)
     risk_frac: float | None = Field(default=None, gt=0, le=0.5)
     vol_target: float | None = Field(default=None, ge=0)
     max_leverage: float | None = Field(default=None, gt=0, le=10)
@@ -212,6 +218,8 @@ class ExecutorOut(BaseModel):
     timeframe: str
     params: dict
     equity_budget: float
+    equity_mode: str = "fixed"
+    equity_pct: float = 1.0
     risk_frac: float
     vol_target: float
     max_leverage: float

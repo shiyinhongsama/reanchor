@@ -15,6 +15,14 @@ SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSe
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # 轻量迁移：executors 后加列（create_all 不会 alter 既有表；幂等）
+        cols = {r[1] for r in (await conn.exec_driver_sql("PRAGMA table_info(executors)")).all()}
+        if "equity_mode" not in cols:
+            await conn.exec_driver_sql(
+                "ALTER TABLE executors ADD COLUMN equity_mode VARCHAR(16) DEFAULT 'fixed'")
+        if "equity_pct" not in cols:
+            await conn.exec_driver_sql(
+                "ALTER TABLE executors ADD COLUMN equity_pct FLOAT DEFAULT 1.0")
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:

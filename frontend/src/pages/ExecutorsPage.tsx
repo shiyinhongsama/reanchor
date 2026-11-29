@@ -118,6 +118,7 @@ function CreateExecutorDialog({ strategies, onCreated }: { strategies: StrategyI
   const [form, setForm] = useState({
     name: "", strategy: "ema_pullback_v1", symbol: "BTCUSDT", timeframe: "1d",
     equity_budget: 1000, risk_pct: 5, vol_target: 0.25, max_leverage: 3,
+    equity_mode: "fixed" as "fixed" | "account_pct", equity_pct: 100,
   });
   const [params, setParams] = useState<Record<string, number | string>>({});
   const [busy, setBusy] = useState(false);
@@ -133,6 +134,8 @@ function CreateExecutorDialog({ strategies, onCreated }: { strategies: StrategyI
         timeframe: form.timeframe,
         params,
         equity_budget: form.equity_budget,
+        equity_mode: form.equity_mode,
+        equity_pct: form.equity_pct / 100,
         risk_frac: form.risk_pct / 100,
         vol_target: form.vol_target,
         max_leverage: form.max_leverage,
@@ -187,9 +190,30 @@ function CreateExecutorDialog({ strategies, onCreated }: { strategies: StrategyI
               </Select>
             </div>
             <div>
-              <Label className="text-[10px] text-muted-foreground">资金预算 USDT</Label>
-              <Input type="number" value={form.equity_budget}
-                onChange={(e) => setForm({ ...form, equity_budget: +e.target.value })} className="h-8 text-xs" />
+              <Label className="text-[10px] text-muted-foreground">资金模式</Label>
+              <Select value={form.equity_mode}
+                      onValueChange={(v) => setForm({ ...form, equity_mode: v as "fixed" | "account_pct" })}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fixed">固定预算</SelectItem>
+                  <SelectItem value="account_pct">账户余额比例</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              {form.equity_mode === "fixed" ? (
+                <>
+                  <Label className="text-[10px] text-muted-foreground">资金预算 USDT</Label>
+                  <Input type="number" value={form.equity_budget}
+                         onChange={(e) => setForm({ ...form, equity_budget: +e.target.value })} className="h-8 text-xs" />
+                </>
+              ) : (
+                <>
+                  <Label className="text-[10px] text-muted-foreground">账户权益比例 %</Label>
+                  <Input type="number" min={1} max={100} value={form.equity_pct}
+                         onChange={(e) => setForm({ ...form, equity_pct: +e.target.value })} className="h-8 text-xs" />
+                </>
+              )}
             </div>
             <div>
               <Label className="text-[10px] text-muted-foreground">单笔风险 %</Label>
@@ -505,7 +529,9 @@ export default function ExecutorsPage() {
                     <TableCell className="py-2 font-mono text-[11px]">{ex.symbol}</TableCell>
                     <TableCell className="py-2 text-[11px] text-muted-foreground">{ex.timeframe}</TableCell>
                     <TableCell className="num py-2 text-right text-[11px]">{pct(ex.risk_frac, 1).replace("+", "")}</TableCell>
-                    <TableCell className="num py-2 text-right text-[11px]">{num(ex.equity_budget, 0)}</TableCell>
+                    <TableCell className="num py-2 text-right text-[11px]">
+                      {ex.equity_mode === "account_pct" ? `账户×${Math.round(ex.equity_pct * 100)}%` : num(ex.equity_budget, 0)}
+                    </TableCell>
                     <TableCell className="num py-2 text-right text-[11px]">
                       {ex.state?.last_equity != null ? (() => {
                         const pnlR = ex.state.last_equity! / ex.equity_budget - 1;
@@ -601,7 +627,7 @@ export default function ExecutorsPage() {
                   <div className="border border-border p-2"><div className="section-label">品种/周期</div>
                     <div className="mt-1 font-mono">{current.symbol} · {current.timeframe}</div></div>
                   <div className="border border-border p-2"><div className="section-label">风险/预算</div>
-                    <div className="num mt-1">{pct(current.risk_frac, 1).replace("+", "")} · {num(current.equity_budget, 0)}U</div></div>
+                    <div className="num mt-1">{pct(current.risk_frac, 1).replace("+", "")} · {current.equity_mode === "account_pct" ? `账户×${Math.round(current.equity_pct * 100)}%` : `${num(current.equity_budget, 0)}U`}</div></div>
                 </div>
 
                 {/* 账面权益：dry-run 记账曲线 */}
