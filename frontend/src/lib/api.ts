@@ -378,6 +378,15 @@ export interface MarketEnv {
 
 export const TIMEFRAMES = ["1m","5m","15m","30m","1h","2h","4h","6h","8h","12h","1d","2d","1w"] as const;
 
+/** 交易所设置（脱敏视图；secret 永不回显）。 */
+export interface ExchangeSettings {
+  api_key_masked: string;
+  has_key: boolean;
+  has_secret: boolean;
+  sandbox: boolean;
+  live_enabled: boolean;
+}
+
 // ---------- 调用 ----------
 
 export const api = {
@@ -446,6 +455,14 @@ export const api = {
 
   marketOverview: () => req<MarketOverview>("/market/overview"),
   marketEnv: (hours = 24) => req<MarketEnv>(`/market/env?hours=${hours}`),
+  exchangeSettings: () => req<ExchangeSettings>("/settings/exchange"),
+  saveExchangeSettings: (body: { api_key: string; api_secret: string; sandbox: boolean }) =>
+    req<ExchangeSettings>("/settings/exchange", { method: "PUT", body: JSON.stringify(body) }),
+  testExchange: () =>
+    req<{ ok: boolean; equity?: number; error?: string; sandbox?: boolean }>(
+      "/settings/exchange/test", { method: "POST" }),
+  setLiveEnabled: (enabled: boolean) =>
+    req<ExchangeSettings>("/settings/live", { method: "POST", body: JSON.stringify({ enabled }) }),
   news: (hours = 48, limit = 60) =>
     req<{ news: NewsItem[] }>(`/news?hours=${hours}&limit=${limit}`),
   newsSentiment: (hours = 24) => req<NewsSentiment>(`/news/sentiment?hours=${hours}`),

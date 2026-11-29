@@ -10,6 +10,7 @@ from .infrastructure.db import init_db
 from .services.live_runner import runner as live_runner
 from .services.news_service import news_service
 from .api.v1 import auth, backtests, executors, live, market, news
+from .api.v1 import settings as settings_api   # 避免与下方 settings = get_settings() 撞名
 
 settings = get_settings()
 
@@ -43,6 +44,7 @@ app.include_router(executors.router, prefix="/api/v1")
 app.include_router(live.router, prefix="/api/v1")
 app.include_router(market.router, prefix="/api/v1")
 app.include_router(news.router, prefix="/api/v1")
+app.include_router(settings_api.router, prefix="/api/v1")
 
 
 @app.get("/api/health")

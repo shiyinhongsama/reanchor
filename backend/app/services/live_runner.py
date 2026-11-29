@@ -61,6 +61,8 @@ async def tick(executor_id: str) -> dict | None:
     from ..infrastructure.exchange.ccxt_gate import CcxtGateAdapter   # 延迟导入便于测试替换
 
     settings = get_settings()
+    from . import settings_service as ss        # 延迟导入；SessionLocal 随本模块替换，测试隔离
+    cfg = await ss.exchange_config(SessionLocal)  # DB 凭证/实盘开关优先于环境变量
     async with SessionLocal() as s:
         m = await s.get(ExecutorModel, executor_id)
         if not m or m.status != "running":
@@ -70,9 +72,8 @@ async def tick(executor_id: str) -> dict | None:
         except Exception as e:  # noqa: BLE001 - 任何失败都计入熔断
             return await _record_failure(s, m, e)
 
-        dry = not settings.live_enabled
-        adapter = CcxtGateAdapter(settings.gate_api_key, settings.gate_api_secret,
-                                  settings.gate_sandbox)
+        dry = not cfg["live_enabled"]
+        adapter = CcxtGateAdapter(cfg["api_key"], cfg["api_secret"], cfg["sandbox"])
         try:
             state = json.loads(json.dumps(m.state or {}))   # 深拷贝，原因同上
             if "cash" not in state:                          # 账面钱包：首 tick 以预算初始化

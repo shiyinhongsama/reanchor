@@ -138,3 +138,15 @@ class NewsModel(Base):
     sentiment: Mapped[str | None] = mapped_column(String(16), nullable=True)
     score: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SettingModel(Base):
+    """键值运行时设置（交易所凭证、实盘开关等）：UI 修改即生效，DB 优先于环境变量。
+
+    注意：api_secret 以明文存于本地 SQLite，仅适合单用户自用部署；
+    公网/多人部署必须先做加密存储与访问加固。
+    """
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(512), default="")

@@ -95,8 +95,10 @@ PYTHONPATH=. python tests/test_dca.py               # 定投模拟（份额法 n
 PYTHONPATH=. python tests/test_costsens.py          # 成本敏感性网格
 PYTHONPATH=. python tests/test_market.py            # 大盘总览（FNG / 热力图）
 PYTHONPATH=. python tests/test_news.py              # 新闻采集 / 去重 / 情绪聚合
+PYTHONPATH=. python tests/test_real_orders.py       # 真实下单安全闸（FakeEx，零网络）
+PYTHONPATH=. python tests/test_settings.py          # 运行时设置（凭证脱敏 / DB 覆盖 env）
 PYTHONPATH=. python tests/test_auth.py              # 登录令牌 / 中间件
-# …共 17 组，见 tests/ 目录
+# …共 20 组，见 tests/ 目录
 ```
 
 引擎结果**锚定研究基线**（BTC 日线，5% 风险 + VT 25%），防止移植漂移
@@ -150,7 +152,7 @@ reanchor/
 
 ## ⚙️ 配置
 
-后端通过环境变量配置（`TP_` 前缀）：
+后端通过环境变量配置（`TP_` 前缀）。**也可以在顶栏 ⚙ 设置菜单直接配置**：Gate API 凭证（脱敏回显、secret 只写不读、留空保留原值）、测试网开关、连接测试、实盘总开关（二次确认）——存本地 SQLite，保存即生效，无需重启；DB 中的值优先于下表的环境变量。
 
 | 变量 | 默认 | 说明 |
 |---|---|---|

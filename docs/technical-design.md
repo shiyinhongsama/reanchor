@@ -324,6 +324,10 @@ erDiagram
 | GET | `/api/v1/news` | 新闻流（可按小时窗过滤） |
 | GET | `/api/v1/news/sentiment` | 新闻情绪聚合（半衰期 12h 时间衰减加权） |
 | POST | `/api/v1/news/collect` | 手动触发一轮采集 |
+| GET | `/api/v1/settings/exchange` | 交易所配置脱敏视图（secret 永不回显） |
+| PUT | `/api/v1/settings/exchange` | 保存凭证（DB 覆盖 env，免重启；secret 留空保留原值） |
+| POST | `/api/v1/settings/exchange/test` | 连接测试（读合约账户权益，不落单） |
+| POST | `/api/v1/settings/live` | 实盘总开关（运行时生效，前端二次确认） |
 
 ## 7. 关键决策记录
 
@@ -341,6 +345,7 @@ erDiagram
 | 10 | 新闻情绪走 RSS + CryptoBERT 分类，而非大模型逐条推理 | RSS 免 key、频率稳定；分类模型本地 CPU 可跑（秒级加载、数十 ms/条），情绪是过滤器/上下文而非信号源，不需要生成式模型的表达力 |
 | 11 | CryptoBERT 缓存命中时 `HF_HUB_OFFLINE=1` 短路 Hub 检查 | transformers 5.x 会逐文件联网校验（含 chat-template），国内网络下每个文件超时重试数分钟；离线短路后秒开，未命中缓存才走代理下载 |
 | 12 | 真实下单走 Gate 裸私有接口；止损用价格触发委托，重锚=撤旧挂新 | 与行情同一理由：避开 ccxt load_markets 全量拉取超时；合约张数用单合约公共接口的 quanto_multiplier 换算。重锚语义=替换，撤旧挂新保证幂等，可每 bar 调用。触发价用最新成交价（price_type=0），与回测 high/low 触价口径一致 |
+| 13 | 交易所凭证与实盘开关做成 settings 表运行时配置（DB 覆盖 env），secret 只写不读 | 自用单用户场景下改 .env + 重启的摩擦大于收益；脱敏回显 + 留空保留原值避免密钥在接口里往返。明文 SQLite 是刻意的自用口径，公网部署需另行加密 |
 
 ## 8. 路线图
 

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Activity, FlaskConical, GitCompareArrows, Globe, LogOut } from "lucide-react";
+import { Activity, FlaskConical, GitCompareArrows, Globe, LogOut, Settings } from "lucide-react";
 import { api, auth, type LiveStatus } from "@/lib/api";
 import BacktestPage from "@/pages/BacktestPage";
 import ComparePage from "@/pages/ComparePage";
 import ExecutorsPage from "@/pages/ExecutorsPage";
 import LoginPage from "@/pages/LoginPage";
 import MarketPage from "@/pages/MarketPage";
+import SettingsDialog from "@/components/SettingsDialog";
 import { Toaster } from "@/components/ui/sonner";
 
 function useUtcClock() {
@@ -23,6 +24,7 @@ function Header() {
   const clock = useUtcClock();
   const [alive, setAlive] = useState<boolean | null>(null);
   const [live, setLive] = useState<LiveStatus | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const navigate = useNavigate();
 
   const logout = () => {
@@ -88,6 +90,13 @@ function Header() {
         )}
         <span className="num text-muted-foreground">{clock}</span>
         <button
+          className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"
+          onClick={() => setSettingsOpen(true)}
+          title="设置（API 凭证 / 实盘开关）"
+        >
+          <Settings size={13} />
+        </button>
+        <button
           className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-down"
           onClick={logout}
           title="退出登录"
@@ -95,6 +104,7 @@ function Header() {
           <LogOut size={13} />
         </button>
       </div>
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </header>
   );
 }

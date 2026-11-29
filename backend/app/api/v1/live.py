@@ -2,11 +2,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...core.config import get_settings
 from ...infrastructure.db import get_session
 from ...infrastructure.exchange.ccxt_gate import CcxtGateAdapter
 from ...schemas import LiveOrderRequest, LiveStatus
 from ...services import executor_service as svc
+from ...services import settings_service as ss
 from ...services.backtest_runner import STRATEGIES
 from ...services.live_runner import runner as live_runner
 
@@ -25,9 +25,9 @@ async def list_strategies():
 
 @router.get("/live/status", response_model=LiveStatus)
 async def live_status(session: AsyncSession = Depends(get_session)):
-    settings = get_settings()
+    cfg = await ss.exchange_config()
     running = await svc.count_by_status(session, "running")
-    return LiveStatus(enabled=settings.live_enabled,
+    return LiveStatus(enabled=cfg["live_enabled"],
                       running_executors=running, open_positions=[])
 
 
@@ -39,15 +39,14 @@ async def scheduler_status():
 
 @router.post("/live/orders")
 async def submit_order(req: LiveOrderRequest):
-    """手动下单。默认 dry_run；真实单需 TP_LIVE_ENABLED=true + API key + 数量>0。"""
-    settings = get_settings()
+    """手动下单。默认 dry_run；真实单需实盘总开关开启 + API key + 数量>0。"""
+    cfg = await ss.exchange_config()
     if not req.dry_run:
-        if not settings.live_enabled:
-            raise HTTPException(403, "实盘总开关未开启（TP_LIVE_ENABLED=false），仅支持 dry_run")
+        if not cfg["live_enabled"]:
+            raise HTTPException(403, "实盘总开关未开启，仅支持 dry_run（可在设置中开启）")
         if req.qty <= 0:
             raise HTTPException(422, "真实下单必须指定 qty（币数）")
-    adapter = CcxtGateAdapter(settings.gate_api_key, settings.gate_api_secret,
-                              settings.gate_sandbox)
+    adapter = CcxtGateAdapter(cfg["api_key"], cfg["api_secret"], cfg["sandbox"])
     try:
         return await adapter.place_order(req.symbol, req.side, req.qty, dry_run=req.dry_run)
     finally:
