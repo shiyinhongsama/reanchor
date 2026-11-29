@@ -16,10 +16,10 @@ def _raises(exc_type, fn, match=""):
 
 
 class FakeEx:
-    """模拟 Gate 裸接口 + ccxt 高级接口，记录所有调用。"""
+    """模拟 Gate 裸接口（含私有账户/持仓），记录所有调用。"""
 
     def __init__(self, position=None, equity=1000.0, last=97000.0):
-        self.position = position       # {"contracts":..,"side":"long","entryPrice":..} | None
+        self.position = position       # 裸持仓 {"size": 300, "entry_price": "90000"} | None
         self.equity = equity
         self.last = last
         self.calls = []
@@ -33,12 +33,13 @@ class FakeEx:
         self.calls.append(("ticker", params))
         return [{"last": str(self.last)}]
 
-    async def fetch_position(self, symbol):
-        self.calls.append(("fetch_position", symbol))
-        return self.position or {"contracts": 0}
+    async def privateFuturesGetSettlePositionsContract(self, params):
+        self.calls.append(("get_position", params))
+        return self.position or {"size": 0}
 
-    async def fetch_balance(self):
-        return {"USDT": {"total": self.equity}}
+    async def privateFuturesGetSettleAccounts(self, params):
+        self.calls.append(("accounts", params))
+        return {"total": str(self.equity)}
 
     async def privateFuturesPostSettleOrders(self, body):
         self.calls.append(("post_order", body))
@@ -124,7 +125,7 @@ def test_min_size():
 
 
 def test_close_reduce_only():
-    fake = FakeEx(position={"contracts": 0.03, "side": "long", "entryPrice": "90000"})
+    fake = FakeEx(position={"size": 300, "entry_price": "90000"})
     a = _adapter(fake)
     r = asyncio.run(a.place_order("BTCUSDT", "close", 0.01, dry_run=False))  # qty 参数被实际持仓覆盖
     body = _posted(fake, "post_order")[0]
@@ -139,7 +140,7 @@ def test_close_reduce_only():
 
 
 def test_set_stop_replace_semantics():
-    long_fake = FakeEx(position={"contracts": 0.02, "side": "long", "entryPrice": "90000"})
+    long_fake = FakeEx(position={"size": 200, "entry_price": "90000"})
     a = _adapter(long_fake)
     r = asyncio.run(a.set_stop("BTCUSDT", 91000.5, dry_run=False))
     assert len(_posted(long_fake, "del_trigger")) == 2      # 撤掉 2 张旧委托
@@ -149,7 +150,7 @@ def test_set_stop_replace_semantics():
     assert body["initial"]["size"] == -200 and body["initial"]["reduce_only"] is True
     assert r["cancelled"] == 2
 
-    short_fake = FakeEx(position={"contracts": 0.02, "side": "short", "entryPrice": "90000"})
+    short_fake = FakeEx(position={"size": -200, "entry_price": "90000"})
     a2 = _adapter(short_fake)
     asyncio.run(a2.set_stop("BTCUSDT", 89000, dry_run=False))
     body2 = _posted(short_fake, "post_trigger")[0]

@@ -42,7 +42,7 @@ async def test_exchange():
         equity = await adapter.get_equity()
         return {"ok": True, "equity": equity, "sandbox": cfg["sandbox"]}
     except Exception as e:  # noqa: BLE001 - 连接/鉴权失败如实回报，不外泄密钥
-        return {"ok": False, "error": str(e)[:300]}
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
     finally:
         await adapter.close()
 

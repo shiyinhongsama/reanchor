@@ -208,16 +208,21 @@ class CcxtGateAdapter:
                 "cancelled": cancelled, "status": "open", "dry_run": False}
 
     async def get_position(self, symbol: str) -> dict | None:
-        pos = await self._ex.fetch_position(normalize_symbol(symbol))
-        qty = float(pos.get("contracts") or 0)
-        if qty == 0:
+        # 裸私有接口（同决策 #12：避开 fetch_position 隐式 load_markets 的全量拉取）
+        r = await self._ex.privateFuturesGetSettlePositionsContract(
+            {"settle": "usdt", "contract": gate_contract(symbol)})
+        size = int(r.get("size") or 0)
+        if size == 0:
             return None
-        return {"side": 1 if pos.get("side") == "long" else -1,
-                "qty": qty, "entry_px": float(pos.get("entryPrice") or 0)}
+        quanto = (await self._contract_meta(symbol))["quanto"]
+        return {"side": 1 if size > 0 else -1,          # Gate：正 size=多，负=空
+                "qty": abs(size) * quanto,
+                "entry_px": float(r.get("entry_price") or 0)}
 
     async def get_equity(self) -> float:
-        bal = await self._ex.fetch_balance()
-        return float(bal.get("USDT", {}).get("total") or 0.0)
+        # 裸私有接口（fetch_balance 同样会触发 load_markets，一并绕开）
+        r = await self._ex.privateFuturesGetSettleAccounts({"settle": "usdt"})
+        return float(r.get("total") or 0.0)
 
     async def close(self) -> None:
         await self._ex.close()
