@@ -18,12 +18,13 @@ def _raises(exc_type, fn, match=""):
 class FakeEx:
     """模拟 Gate 裸接口（含私有账户/持仓），记录所有调用。"""
 
-    def __init__(self, position=None, equity=1000.0, last=97000.0):
+    def __init__(self, position=None, equity=1000.0, last=97000.0, confirm_stop=True):
         self.position = position       # 裸持仓 {"size": 300, "entry_price": "90000"} | None
         self.equity = equity
         self.last = last
         self.calls = []
         self.open_triggers = [{"id": "t1"}, {"id": "t2"}]
+        self.confirm_stop = confirm_stop
 
     async def publicFuturesGetSettleContractsContract(self, params):
         self.calls.append(("contract_meta", params))
@@ -51,10 +52,13 @@ class FakeEx:
 
     async def privateFuturesDeleteSettlePriceOrdersOrderId(self, params):
         self.calls.append(("del_trigger", params))
+        self.open_triggers = [o for o in self.open_triggers if o["id"] != params["order_id"]]
         return {}
 
     async def privateFuturesPostSettlePriceOrders(self, body):
         self.calls.append(("post_trigger", body))
+        if self.confirm_stop:
+            self.open_triggers.append({"id": "s1", "status": "open", **body})
         return {"id": "s1"}
 
 
@@ -163,6 +167,14 @@ def test_set_stop_replace_semantics():
     print("set_stop tests passed")
 
 
+def test_set_stop_requires_readback_confirmation():
+    """止损委托回读不到新 id/价格时必须报错，不能把已提交当成已生效。"""
+    a = _adapter(FakeEx(position={"size": 200, "entry_price": "90000"}, confirm_stop=False))
+    _raises(RuntimeError, lambda: asyncio.run(a.set_stop("BTCUSDT", 91000.5, dry_run=False)),
+            match="止损委托未确认")
+    print("stop readback confirmation tests passed")
+
+
 def test_position_not_found():
     class NotFoundEx(FakeEx):
         async def privateFuturesGetSettlePositionsContract(self, params):
@@ -186,5 +198,6 @@ if __name__ == "__main__":
     test_min_size()
     test_close_reduce_only()
     test_set_stop_replace_semantics()
+    test_set_stop_requires_readback_confirmation()
     test_position_not_found()
     print("real orders tests passed")

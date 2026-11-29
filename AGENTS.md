@@ -16,7 +16,7 @@
 ```bash
 # 后端（在 backend/ 下；含 torch，必须用项目 venv）
 PYTHONPATH=. .venv/Scripts/python -m uvicorn app.main:app --port 8000 --log-level warning
-PYTHONPATH=. python tests/<name>.py          # 单组测试，共20组
+PYTHONPATH=. python tests/<name>.py          # 单组测试，共21组
 
 # 前端（在 frontend/ 下）
 npm run dev -- --host 127.0.0.1
@@ -26,13 +26,13 @@ npm run build                                 # 提交前必跑
 ## 硬性规则（改动前必读）
 
 1. **无前视偏差**：信号只用已收盘 K 线；`pd.Timestamp(ms, unit="ms", tz="UTC")`（缺 `unit="ms"` 会把毫秒当纳秒）。
-2. **测试先行**：20 组测试全绿才能提交。`test_engine_smoke` 锚定研究基线 ±3pp——改信号/仓位/止损逻辑必红，需先确认是有意变更。
+2. **测试先行**：21 组测试全绿才能提交。`test_engine_smoke` 锚定研究基线 ±3pp——改信号/仓位/止损逻辑必红，需先确认是有意变更。
 3. **测试隔离**：换 FakeAdapter 的模块必须同步替换模块级 `SessionLocal`（`bt.SessionLocal = Session` 等），否则 K 线缓存污染开发库。
 4. **走步验证存档**：WF 的 OOS 拼接结果自动落 `backtest_runs`，策略名带 `·WF` 后缀；OOS 段跨折不逐笔记录，笔数为 0 属正常。
 5. **K线缓存**：只入库已收盘 K 线，尾部 2 根每次回拉校验；读写异常须降级为直拉，不得中断主流程。
 6. **新闻/情绪管道**：RSS 源失败不阻塞其他源；CryptoBERT 加载失败降级为不打分，新闻照常年入库；模型缓存命中时置 `HF_HUB_OFFLINE=1` 短路联网检查（须在 import transformers 前）；聚合统一用朴素 UTC datetime。
 7. **代理**：Gate API 直连可用；coindesk RSS 与 huggingface.co 需代理（`TP_NEWS_PROXY`），采集层直连失败自动回退代理。
-8. **真实下单安全闸**：默认 dry_run；真实单必须同时满足实盘总开关开启 + API key + 名义价值 ≤ 权益 × `live_max_leverage`；平仓一律 reduce_only 且以交易所实际持仓为准；止损=价格触发委托撤旧挂新（幂等）。`test_real_orders` 用 FakeEx 覆盖全部安全路径，改下单逻辑必须先复跑。Gate 无持仓时持仓接口报 `POSITION_NOT_FOUND`（视为 None，其他异常必须上抛）；账户/持仓全走裸私有接口（ccxt 高级接口隐式 load_markets 会超时）。最小数量实网联调脚本：`scripts/live_smoke.py --confirm-real`（真实资金，预检有仓位即中止，finally 强制平仓+撤委托）。
+8. **真实下单安全闸**：默认 dry_run；真实单必须同时满足实盘总开关开启 + API key + 名义价值 ≤ 权益 × `live_max_leverage`；平仓一律 reduce_only 且以交易所实际持仓为准；止损=价格触发委托撤旧挂新（幂等），提交后必须回读新 id/触发价。开仓只发一次，随后核对实际持仓；止损/平仓由 runner 有限重试，平仓确认空仓才清本地状态；初始保护失败尝试紧急平仓并立即 paused，记 `protection_error`，紧急平仓失败必须提示人工检查 Gate。`test_real_orders` 与 `test_execution_protection` 全部使用 FakeEx/FakeAdapter，改下单逻辑必须先复跑。Gate 无持仓时持仓接口报 `POSITION_NOT_FOUND`（视为 None，其他异常必须上抛）；账户/持仓全走裸私有接口（ccxt 高级接口隐式 load_markets 会超时）。不得擅自运行 `scripts/live_smoke.py --confirm-real`：它使用真实资金。
 9. **运行时设置**：`settings_service`（settings 表，DB 覆盖 `TP_` env，保存即生效）。secret 只写不读、留空保留原值；`exchange_config(sf)` 必须传入调用方模块的 `SessionLocal` 以保测试隔离；`main.py` 里路由模块须别名 `settings_api`（与 `settings = get_settings()` 撞名）。
 
 ## 验证流程

@@ -30,6 +30,7 @@
 - **执行器（Executor）模型**：策略是内置模板，执行器持有参数配置独立运行；资金模式可选固定预算（账面隔离）或账户余额比例（按 Gate 实时权益 × 比例定仓，读取失败退回账面）；bar 收盘触发，连续失败自动熔断（只停自己，不拖累其他执行器）
 - **回测 / 实盘共用领域逻辑**：同一套信号、仓位公式与 `ReanchorStop`；回测按下一根开盘成交，实盘在收盘偏移后市价执行并按实际成交价/量记账
 - **Dry-run 优先 + 真实下单可选**：默认全 dry-run；通过顶栏 ⚙ 或环境变量开启实盘总开关并配置 API key 后走 Gate 真实下单——市价 IOC 单、reduce-only 平仓、价格触发止损（重锚=撤旧挂新）、单笔名义价值杠杆硬顶拒单
+- **实盘保护闭环**：开仓请求只发一次，随后回读实际持仓并核对止损委托；平仓须确认空仓，止损与平仓支持有限重试。初始保护失败会紧急平仓并立即暂停；策略不设固定止盈
 - **大盘总览**：恐慌贪婪指数、涨跌家数、按 24h 成交额的热力图，60 秒缓存
 - **新闻情绪**：多源 RSS 定时采集（CoinDesk / Cointelegraph / The Block / Decrypt），CryptoBERT 打标多/空/中，24h 半衰期加权情绪分；两级去重，单源失败不阻塞
 - **研究工具链**：参数扫描、Walk-Forward 走步验证（OOS 结果自动存档）、定投模拟器（份额法 nav 记账）、成本敏感性网格（费率 × 滑点）
@@ -98,9 +99,10 @@ PYTHONPATH=. python tests/test_costsens.py          # 成本敏感性网格
 PYTHONPATH=. python tests/test_market.py            # 大盘总览（FNG / 热力图）
 PYTHONPATH=. python tests/test_news.py              # 新闻采集 / 去重 / 情绪聚合
 PYTHONPATH=. python tests/test_real_orders.py       # 真实下单安全闸（FakeEx，零网络）
+PYTHONPATH=. python tests/test_execution_protection.py # 持仓回读 / 止损重试 / 平仓确认
 PYTHONPATH=. python tests/test_settings.py          # 运行时设置（凭证脱敏 / DB 覆盖 env）
 PYTHONPATH=. python tests/test_auth.py              # 登录令牌 / 中间件
-# …共 20 组，见 tests/ 目录
+# …共 21 组，见 tests/ 目录
 ```
 
 引擎结果**锚定研究基线**（BTC 日线，5% 风险 + VT 25%），防止移植漂移

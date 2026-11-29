@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 
 import ccxt.async_support as ccxt
@@ -204,8 +205,19 @@ class CcxtGateAdapter:
                         "price": str(stop_px), "rule": 2 if long else 1},
         }
         r = await self._ex.privateFuturesPostSettlePriceOrders({"settle": "usdt", **body})
-        return {"id": r.get("id"), "symbol": contract, "stop_px": stop_px,
-                "cancelled": cancelled, "status": "open", "dry_run": False}
+        order_id = r.get("id")
+        # 已提交 ≠ 已生效：必须回读未触发委托，核对 id 与触发价。
+        # Gate 回读不回显 reduce_only 时，不以缺字段判失败（发送体仍强制 reduce_only=True）。
+        open_orders = await self._ex.privateFuturesGetSettlePriceOrders(
+            {"settle": "usdt", "contract": contract, "status": "open"})
+        matched = next((o for o in open_orders or [] if str(o.get("id")) == str(order_id)), None)
+        actual_px = ((matched or {}).get("trigger") or {}).get("price")
+        if matched is None or actual_px is None or not math.isclose(
+                float(actual_px), float(stop_px), rel_tol=1e-9, abs_tol=1e-8):
+            raise RuntimeError(f"止损委托未确认：id={order_id} stop={stop_px} readback={actual_px}")
+        return {"id": order_id, "symbol": contract, "stop_px": stop_px,
+                "cancelled": cancelled, "status": "open", "dry_run": False,
+                "verified": True}
 
     async def get_position(self, symbol: str) -> dict | None:
         # 裸私有接口（同决策 #12：避开 fetch_position 隐式 load_markets 的全量拉取）
