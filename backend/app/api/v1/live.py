@@ -39,13 +39,16 @@ async def scheduler_status():
 
 @router.post("/live/orders")
 async def submit_order(req: LiveOrderRequest):
-    """手动下单（一期仅 dry_run；真实下单需 TP_LIVE_ENABLED 且实网联调）。"""
+    """手动下单。默认 dry_run；真实单需 TP_LIVE_ENABLED=true + API key + 数量>0。"""
     settings = get_settings()
-    if not req.dry_run and not settings.live_enabled:
-        raise HTTPException(403, "实盘总开关未开启（TP_LIVE_ENABLED=false），仅支持 dry_run")
+    if not req.dry_run:
+        if not settings.live_enabled:
+            raise HTTPException(403, "实盘总开关未开启（TP_LIVE_ENABLED=false），仅支持 dry_run")
+        if req.qty <= 0:
+            raise HTTPException(422, "真实下单必须指定 qty（币数）")
     adapter = CcxtGateAdapter(settings.gate_api_key, settings.gate_api_secret,
                               settings.gate_sandbox)
     try:
-        return await adapter.place_order(req.symbol, req.side, 0.0, dry_run=req.dry_run)
+        return await adapter.place_order(req.symbol, req.side, req.qty, dry_run=req.dry_run)
     finally:
         await adapter.close()

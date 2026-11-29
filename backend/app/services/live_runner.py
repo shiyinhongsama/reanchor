@@ -3,7 +3,7 @@
 - 每个 running 执行器一个 IntervalTrigger，start_date 对齐到下一个 bar 收盘点 + 安全偏移；
 - tick 状态机：exit → close；flat + entry → open + 挂初始止损；持仓 + 斜率同向 → 重锚止损；
 - 连续 3 次失败自动熔断（暂停该执行器，不影响其他执行器）；
-- 一期所有订单 dry_run，除非 TP_LIVE_ENABLED=true。
+- 订单默认 dry_run；TP_LIVE_ENABLED=true 后走 Gate 真实下单（杠杆硬顶 + 实际成交价/量记账）。
 """
 from __future__ import annotations
 
@@ -83,23 +83,30 @@ async def tick(executor_id: str) -> dict | None:
             action = "hold"
 
             if pos and sig.exit_signal:                      # 斜率翻转 → 平仓
-                await adapter.place_order(m.symbol, "close", pos["qty"], dry_run=dry)
-                if sig.close and pos.get("entry_px"):
-                    fill = float(sig.close)
+                r = await adapter.place_order(m.symbol, "close", pos["qty"], dry_run=dry)
+                # 真实单优先用实际成交均价记账；dry-run 沿用信号收盘价
+                fill = (r.get("fill_price") if not dry else None) or sig.close
+                if fill and pos.get("entry_px"):
+                    fill = float(fill)
                     cash += pos["qty"] * (fill - float(pos["entry_px"])) * int(pos["side"]) \
                         - pos["qty"] * fill * fee_rate       # 已实现盈亏 − 平仓手续费
                 state["position"] = None
                 action = "close"
             elif not pos and sig.entry_signal:               # 空仓 + 信号 → 开仓 + 初始止损
                 side_name = "long" if sig.entry_signal > 0 else "short"
-                await adapter.place_order(m.symbol, side_name, sig.suggested_qty, dry_run=dry)
+                r = await adapter.place_order(m.symbol, side_name, sig.suggested_qty, dry_run=dry)
                 if sig.suggested_stop:
                     await adapter.set_stop(m.symbol, sig.suggested_stop, dry_run=dry)
-                entry_px = float(sig.close) if sig.close else None
+                entry_px = None
+                qty = sig.suggested_qty
+                if not dry:                                  # 真实单：以实际成交价/量为准
+                    entry_px = r.get("fill_price")
+                    qty = r.get("qty", qty)
+                entry_px = entry_px or (float(sig.close) if sig.close else None)
                 if entry_px:
-                    cash -= sig.suggested_qty * entry_px * fee_rate   # 开仓手续费
+                    cash -= qty * entry_px * fee_rate        # 开仓手续费
                 state["position"] = {
-                    "side": sig.entry_signal, "qty": sig.suggested_qty,
+                    "side": sig.entry_signal, "qty": qty,
                     "entry_px": entry_px,
                     "entry_stop": sig.suggested_stop, "current_stop": sig.suggested_stop,
                     "entry_bar": sig.as_of.isoformat(),

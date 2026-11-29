@@ -3,7 +3,10 @@
 - 行情走公共接口，无需 API key；
 - 合约固定 defaultType="swap"（USDT-M 永续）；
 - 非原生周期（2d）在适配层内重采样，调用方拿到的永远是目标周期；
-- 真实下单刻意保留 NotImplementedError：待实网联调 + TP_LIVE_ENABLED 后开放。
+- 真实下单走 Gate 裸私有接口（设计决策 #12）：合约元信息用单合约公共接口
+  轻量获取，避开 ccxt load_markets 的全量拉取（国内直连常超时）；
+- 安全闸：dry_run 默认；真实单需 API key + TP_LIVE_ENABLED；开仓名义价值
+  超过账户权益 × live_max_leverage 直接拒单；止损=价格触发委托，重锚=撤旧挂新。
 """
 from __future__ import annotations
 
@@ -105,6 +108,28 @@ class CcxtGateAdapter:
                   .dropna().reset_index())
         return df
 
+    async def _contract_meta(self, symbol: str) -> dict:
+        """单合约元信息（公共裸接口，轻量、无需鉴权）：quanto_multiplier=每张合约的币数。"""
+        info = await self._ex.publicFuturesGetSettleContractsContract(
+            {"settle": "usdt", "contract": gate_contract(symbol)})
+        quanto = float(info.get("quanto_multiplier") or 0)
+        if quanto <= 0:
+            raise ValueError(f"无法获取 {symbol} 的合约乘子")
+        return {"quanto": quanto}
+
+    @staticmethod
+    def _to_contracts(qty: float, quanto: float) -> int:
+        """币数 → 合约张数（Gate 下单单位为张）。"""
+        size = int(round(qty / quanto))
+        if size < 1:
+            raise ValueError(f"数量 {qty} 小于最小合约单位（1 张 = {quanto} 币）")
+        return size
+
+    async def _last_price(self, symbol: str) -> float:
+        rows = await self._ex.publicFuturesGetSettleTickers(
+            {"settle": "usdt", "contract": gate_contract(symbol)})
+        return float(rows[0]["last"])
+
     async def place_order(self, symbol: str, side: str, qty: float, *,
                           dry_run: bool = True) -> dict:
         if dry_run:
@@ -112,14 +137,75 @@ class CcxtGateAdapter:
                     "dry_run": True, "status": "simulated"}
         if not self.api_key:
             raise PermissionError("未配置 Gate.io API key，仅支持 dry_run")
-        raise NotImplementedError("真实下单待实网联调后开放（需 TP_LIVE_ENABLED=true）")
+        contract = gate_contract(symbol)
+        meta = await self._contract_meta(symbol)
+        quanto = meta["quanto"]
+
+        if side == "close":
+            pos = await self.get_position(symbol)   # 以交易所实际持仓为准
+            if not pos:
+                return {"symbol": contract, "side": side, "dry_run": False,
+                        "status": "no_position"}
+            size = self._to_contracts(float(pos["qty"]), quanto)
+            size = -size if pos["side"] > 0 else size   # 平多=负 size，平空=正
+            body = {"contract": contract, "size": size, "price": "0",
+                    "tif": "ioc", "reduce_only": True}
+        else:
+            if side not in ("long", "short"):
+                raise ValueError(f"非法 side: {side}")
+            size = self._to_contracts(qty, quanto)
+            # 杠杆硬顶：开仓名义价值 ≤ 账户权益 × live_max_leverage
+            from ...core.config import get_settings
+            max_lev = float(get_settings().live_max_leverage)
+            equity = await self.get_equity()
+            notional = qty * await self._last_price(symbol)
+            if equity > 0 and notional > equity * max_lev:
+                raise PermissionError(
+                    f"拒单：名义价值 {notional:.0f} USDT 超过权益 {equity:.0f} × {max_lev}x 杠杆硬顶")
+            body = {"contract": contract, "size": size if side == "long" else -size,
+                    "price": "0", "tif": "ioc"}       # price=0 + ioc = 市价单
+
+        r = await self._ex.privateFuturesPostSettleOrders({"settle": "usdt", **body})
+        fill = float(r.get("fill_price") or 0) or None
+        return {"id": r.get("id"), "symbol": contract, "side": side,
+                "size": body["size"], "qty": abs(body["size"]) * quanto,
+                "fill_price": fill, "status": r.get("status"), "dry_run": False}
 
     async def set_stop(self, symbol: str, stop_px: float, *,
                        dry_run: bool = True) -> dict:
         if dry_run:
             return {"symbol": normalize_symbol(symbol), "stop_px": stop_px,
                     "dry_run": True, "status": "simulated"}
-        raise NotImplementedError("真实止损委托待实网联调后开放")
+        if not self.api_key:
+            raise PermissionError("未配置 Gate.io API key，仅支持 dry_run")
+        pos = await self.get_position(symbol)
+        if not pos:
+            return {"symbol": gate_contract(symbol), "dry_run": False, "status": "no_position"}
+        contract = gate_contract(symbol)
+        quanto = (await self._contract_meta(symbol))["quanto"]
+        size = self._to_contracts(float(pos["qty"]), quanto)
+
+        # 重锚 = 撤掉该合约全部未触发止损委托，再挂新价（幂等，可每 bar 调用）
+        existing = await self._ex.privateFuturesGetSettlePriceOrders(
+            {"settle": "usdt", "contract": contract, "status": "open"})
+        cancelled = 0
+        for o in existing or []:
+            await self._ex.privateFuturesDeleteSettlePriceOrdersOrderId(
+                {"settle": "usdt", "order_id": o["id"]})
+            cancelled += 1
+
+        long = pos["side"] > 0
+        body = {
+            # 多单止损：价格 ≤ stop 触发，卖出平仓；空单反之。price_type=0 最新成交价，
+            # 与回测引擎的 high/low 触价口径一致
+            "initial": {"contract": contract, "size": -size if long else size,
+                        "price": "0", "tif": "ioc", "reduce_only": True},
+            "trigger": {"strategy_type": 0, "price_type": 0,
+                        "price": str(stop_px), "rule": 2 if long else 1},
+        }
+        r = await self._ex.privateFuturesPostSettlePriceOrders({"settle": "usdt", **body})
+        return {"id": r.get("id"), "symbol": contract, "stop_px": stop_px,
+                "cancelled": cancelled, "status": "open", "dry_run": False}
 
     async def get_position(self, symbol: str) -> dict | None:
         pos = await self._ex.fetch_position(normalize_symbol(symbol))

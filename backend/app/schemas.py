@@ -170,6 +170,7 @@ class WalkForwardRequest(BaseModel):
 class LiveOrderRequest(BaseModel):
     symbol: str
     side: str              # long | short | close
+    qty: float = Field(default=0.0, ge=0)   # 币数；真实开/平仓必须 >0
     dry_run: bool = True   # 默认演练单，实盘需显式 dry_run=false 且总开关开启
 
 

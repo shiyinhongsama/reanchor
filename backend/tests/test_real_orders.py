@@ -1,0 +1,173 @@
+"""真实下单路径测试：FakeEx 捕获裸接口调用，验证合约张数换算、杠杆硬顶、
+reduce-only 平仓、止损触发委托的撤旧挂新（全程无网络、无真实订单）。"""
+import asyncio
+
+from app.infrastructure.exchange.ccxt_gate import CcxtGateAdapter
+
+
+def _raises(exc_type, fn, match=""):
+    """零依赖的 raises 断言：期望 fn() 抛出 exc_type 且消息含 match。"""
+    try:
+        fn()
+    except exc_type as e:
+        assert match in str(e), f"异常消息不含 {match!r}: {e}"
+        return
+    raise AssertionError(f"未抛出预期的 {exc_type.__name__}")
+
+
+class FakeEx:
+    """模拟 Gate 裸接口 + ccxt 高级接口，记录所有调用。"""
+
+    def __init__(self, position=None, equity=1000.0, last=97000.0):
+        self.position = position       # {"contracts":..,"side":"long","entryPrice":..} | None
+        self.equity = equity
+        self.last = last
+        self.calls = []
+        self.open_triggers = [{"id": "t1"}, {"id": "t2"}]
+
+    async def publicFuturesGetSettleContractsContract(self, params):
+        self.calls.append(("contract_meta", params))
+        return {"quanto_multiplier": "0.0001"}         # BTC_USDT：1 张 = 0.0001 BTC
+
+    async def publicFuturesGetSettleTickers(self, params):
+        self.calls.append(("ticker", params))
+        return [{"last": str(self.last)}]
+
+    async def fetch_position(self, symbol):
+        self.calls.append(("fetch_position", symbol))
+        return self.position or {"contracts": 0}
+
+    async def fetch_balance(self):
+        return {"USDT": {"total": self.equity}}
+
+    async def privateFuturesPostSettleOrders(self, body):
+        self.calls.append(("post_order", body))
+        return {"id": "o1", "status": "finished", "fill_price": "97001.5"}
+
+    async def privateFuturesGetSettlePriceOrders(self, params):
+        self.calls.append(("list_triggers", params))
+        return self.open_triggers
+
+    async def privateFuturesDeleteSettlePriceOrdersOrderId(self, params):
+        self.calls.append(("del_trigger", params))
+        return {}
+
+    async def privateFuturesPostSettlePriceOrders(self, body):
+        self.calls.append(("post_trigger", body))
+        return {"id": "s1"}
+
+
+def _adapter(fake: FakeEx) -> CcxtGateAdapter:
+    a = CcxtGateAdapter("k", "s")       # 构造不触网；随后替换底层 exchange
+    a._ex = fake
+    return a
+
+
+def _posted(fake: FakeEx, name):
+    return [c[1] for c in fake.calls if c[0] == name]
+
+
+def test_dry_run_untouched():
+    fake = FakeEx()
+    a = _adapter(fake)
+    r = asyncio.run(a.place_order("BTCUSDT", "long", 0.01, dry_run=True))
+    assert r["status"] == "simulated" and r["dry_run"] is True
+    assert fake.calls == []                       # dry-run 零外部调用
+    r = asyncio.run(a.set_stop("BTCUSDT", 90000, dry_run=True))
+    assert r["status"] == "simulated" and fake.calls == []
+    print("dry_run tests passed")
+
+
+def test_no_api_key_rejected():
+    a = CcxtGateAdapter("", "")                   # 无 key
+    a._ex = FakeEx()
+    _raises(PermissionError,
+            lambda: asyncio.run(a.place_order("BTCUSDT", "long", 0.01, dry_run=False)))
+    _raises(PermissionError,
+            lambda: asyncio.run(a.set_stop("BTCUSDT", 90000, dry_run=False)))
+    print("no-key rejection tests passed")
+
+
+def test_open_long_short():
+    fake = FakeEx()
+    a = _adapter(fake)
+    r = asyncio.run(a.place_order("BTCUSDT", "long", 0.01, dry_run=False))
+    body = _posted(fake, "post_order")[0]
+    assert body["size"] == 100                    # 0.01 BTC / 0.0001 = 100 张
+    assert body["price"] == "0" and body["tif"] == "ioc"    # 市价
+    assert "reduce_only" not in body
+    assert r["fill_price"] == 97001.5 and r["qty"] == 0.01 and r["dry_run"] is False
+
+    fake2 = FakeEx()
+    a2 = _adapter(fake2)
+    asyncio.run(a2.place_order("BTCUSDT", "short", 0.02, dry_run=False))
+    assert _posted(fake2, "post_order")[0]["size"] == -200  # 做空=负 size
+    print("open long/short tests passed")
+
+
+def test_leverage_cap():
+    fake = FakeEx(equity=1000.0)                  # 硬顶 3x → 名义上限 3000
+    a = _adapter(fake)
+    _raises(PermissionError,
+            lambda: asyncio.run(a.place_order("BTCUSDT", "long", 0.1, dry_run=False)),
+            match="杠杆硬顶")                      # 9700 > 3000
+    assert _posted(fake, "post_order") == []      # 拒单后不得落单
+    print("leverage cap tests passed")
+
+
+def test_min_size():
+    a = _adapter(FakeEx())
+    _raises(ValueError,
+            lambda: asyncio.run(a.place_order("BTCUSDT", "long", 0.00001, dry_run=False)),
+            match="最小合约单位")
+    print("min size tests passed")
+
+
+def test_close_reduce_only():
+    fake = FakeEx(position={"contracts": 0.03, "side": "long", "entryPrice": "90000"})
+    a = _adapter(fake)
+    r = asyncio.run(a.place_order("BTCUSDT", "close", 0.01, dry_run=False))  # qty 参数被实际持仓覆盖
+    body = _posted(fake, "post_order")[0]
+    assert body["size"] == -300 and body["reduce_only"] is True
+    assert r["qty"] == 0.03 or abs(r["qty"] - 0.03) < 1e-12
+
+    empty = FakeEx(position=None)                 # 无持仓 → 不落单
+    a2 = _adapter(empty)
+    r2 = asyncio.run(a2.place_order("BTCUSDT", "close", 0.01, dry_run=False))
+    assert r2["status"] == "no_position" and _posted(empty, "post_order") == []
+    print("close reduce-only tests passed")
+
+
+def test_set_stop_replace_semantics():
+    long_fake = FakeEx(position={"contracts": 0.02, "side": "long", "entryPrice": "90000"})
+    a = _adapter(long_fake)
+    r = asyncio.run(a.set_stop("BTCUSDT", 91000.5, dry_run=False))
+    assert len(_posted(long_fake, "del_trigger")) == 2      # 撤掉 2 张旧委托
+    body = _posted(long_fake, "post_trigger")[0]
+    assert body["trigger"]["rule"] == 2                     # 多损：价格 ≤ stop
+    assert body["trigger"]["price"] == "91000.5"
+    assert body["initial"]["size"] == -200 and body["initial"]["reduce_only"] is True
+    assert r["cancelled"] == 2
+
+    short_fake = FakeEx(position={"contracts": 0.02, "side": "short", "entryPrice": "90000"})
+    a2 = _adapter(short_fake)
+    asyncio.run(a2.set_stop("BTCUSDT", 89000, dry_run=False))
+    body2 = _posted(short_fake, "post_trigger")[0]
+    assert body2["trigger"]["rule"] == 1 and body2["initial"]["size"] == 200  # 空损：≥ stop，买入平
+
+    none_fake = FakeEx(position=None)
+    a3 = _adapter(none_fake)
+    r3 = asyncio.run(a3.set_stop("BTCUSDT", 90000, dry_run=False))
+    assert r3["status"] == "no_position" and _posted(none_fake, "post_trigger") == []
+    print("set_stop tests passed")
+
+
+if __name__ == "__main__":
+    test_dry_run_untouched()
+    test_no_api_key_rejected()
+    test_open_long_short()
+    test_leverage_cap()
+    test_min_size()
+    test_close_reduce_only()
+    test_set_stop_replace_semantics()
+    print("real orders tests passed")
