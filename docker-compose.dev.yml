@@ -2,7 +2,10 @@
 #   docker compose -f docker-compose.dev.yml up
 services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     ports:
       - "8000:8000"
     environment:
@@ -17,10 +20,12 @@ services:
   frontend:
     image: node:20-alpine
     working_dir: /web
+    environment:
+      NPM_CONFIG_REGISTRY: ${NPM_CONFIG_REGISTRY:-https://registry.npmmirror.com}
     ports:
       - "5173:5173"
     volumes:
       - ./frontend:/web
-    command: sh -c "npm install && npm run dev -- --host"
+    command: sh -c "npm install --replace-registry-host=always && npm run dev -- --host"
     depends_on:
       - backend

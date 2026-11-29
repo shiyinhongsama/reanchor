@@ -74,6 +74,7 @@ docker compose up -d --build
 ```
 
 - 前端 nginx 托管静态产物并把 `/api` 反代到后端，单端口对外
+- Docker 构建默认使用清华 PyPI 与 npmmirror；可在 `.env` 通过 `PIP_INDEX_URL`、`NPM_CONFIG_REGISTRY` 覆盖为官方源或内网镜像
 - SQLite、K 线缓存、运行时设置与执行器状态持久化在命名卷 `reanchor-data`，重建容器不丢数据
 - 默认全 dry-run；真实下单需同时开启实盘总开关并配置 Gate API 凭证，可在顶栏 ⚙ 设置，也可用 `.env` 初始化
 - `TP_LIVE_MAX_LEVERAGE` 控制真实开仓的单笔名义价值硬顶（默认 3x）；`TP_NEWS_PROXY` 可配置 RSS / 模型下载代理
