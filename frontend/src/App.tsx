@@ -8,6 +8,7 @@ import ExecutorsPage from "@/pages/ExecutorsPage";
 import LoginPage from "@/pages/LoginPage";
 import MarketPage from "@/pages/MarketPage";
 import SettingsDialog from "@/components/SettingsDialog";
+import LogoMark from "@/components/LogoMark";
 import { Toaster } from "@/components/ui/sonner";
 
 function useUtcClock() {
@@ -59,10 +60,11 @@ function Header() {
   return (
     <header className="flex h-12 items-center border-b border-border bg-card px-4">
       <div className="flex items-center gap-2.5">
-        <span className={alive ? "led-live" : "led-off"} />
+        <LogoMark size={28} className="shrink-0 text-primary" />
         <span className="text-sm font-bold tracking-[0.2em]">
           RE<span className="text-primary">·</span>ANCHOR
         </span>
+        <span className={`ml-1 ${alive ? "led-live" : "led-off"}`} />
       </div>
 
       <nav className="ml-10 flex items-center gap-1 self-stretch">

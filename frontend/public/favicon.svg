@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <title>ReAnchor</title>
+  <rect width="48" height="48" rx="5" fill="#050810"/>
+  <g transform="translate(3 3) scale(.875)">
+    <path d="M7 27 16 19 22 23 37 10M30 10H37V17" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="square" stroke-linejoin="miter"/>
+    <circle cx="22" cy="23" r="4.2" fill="#050810" stroke="#22d3ee" stroke-width="2.2"/>
+    <path d="M22 27.2V39M12 32C12.8 37.4 16.9 40 22 40C27.1 40 31.2 37.4 32 32M12 32L8 36M32 32L36 36" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter"/>
+  </g>
+</svg>

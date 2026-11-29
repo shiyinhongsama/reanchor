@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { KeyRound } from "lucide-react";
 import { api, auth } from "@/lib/api";
+import LogoMark from "@/components/LogoMark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -39,7 +40,8 @@ export default function LoginPage() {
 
       <form onSubmit={submit}
             className="relative w-[340px] rounded-md border border-border bg-card p-8 shadow-2xl">
-        <div className="mb-8 text-center">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <LogoMark size={48} className="mb-4 text-primary" />
           <div className="text-xl font-bold tracking-[0.25em]">
             RE<span className="text-primary">·</span>ANCHOR
           </div>
