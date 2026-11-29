@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Check, Pause, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import {
   api, seenSignals, TIMEFRAMES,
-  type Executor, type ExecutorSignal, type MarketOverview, type SchedulerJob, type SignalExplain, type SignalLog, type StrategyInfo,
+  type Executor, type ExecutorSignal, type MarketEnv, type MarketOverview, type SchedulerJob, type SignalExplain, type SignalLog, type StrategyInfo,
 } from "@/lib/api";
 import { num, pct, pnlClass, px, ts } from "@/lib/format";
 import EquityChart from "@/components/EquityChart";
@@ -39,9 +39,33 @@ const CHK_LABEL: Record<string, string> = {
   slope_ok: "斜率同向",
 };
 
-/** 大盘环境提示：极端情绪 × 持仓/信号方向 → 顺势/逆势标签。 */
-function envHint(fng: number | null | undefined, side: number): { label: string; cls: string } | null {
-  if (fng == null || side === 0) return null;
+/** 大盘环境提示：双指标（FNG × 新闻情绪）× 持仓方向 → 顺势/逆势标签。 */
+function envHint(env: MarketEnv | null, side: number): { label: string; cls: string } | null {
+  if (!env || side === 0) return null;
+  // 共振优先：极端 FNG 与同向新闻情绪叠加，信号最强
+  if (env.resonance === "bearish") {
+    return side > 0
+      ? { label: "恐慌+利空共振 · 逆势多", cls: "text-warn" }
+      : { label: "恐慌+利空共振 · 顺势空", cls: "text-up" };
+  }
+  if (env.resonance === "bullish") {
+    return side > 0
+      ? { label: "贪婪+利好共振 · 顺势多", cls: "text-up" }
+      : { label: "贪婪+利好共振 · 逆势空", cls: "text-warn" };
+  }
+  // 新闻单指标极端（无 FNG 极端）
+  if (env.news_state === "bearish") {
+    return side > 0
+      ? { label: "新闻利空期逆势多", cls: "text-warn" }
+      : { label: "新闻利空期顺势空", cls: "text-up" };
+  }
+  if (env.news_state === "bullish") {
+    return side > 0
+      ? { label: "新闻利好期顺势多", cls: "text-up" }
+      : { label: "新闻利好期逆势空", cls: "text-warn" };
+  }
+  const fng = env.fng?.value;
+  if (fng == null) return null;
   if (fng <= 20) {
     return side > 0
       ? { label: "恐慌期逆势多", cls: "text-warn" }
@@ -229,6 +253,7 @@ export default function ExecutorsPage() {
   const [expandedLog, setExpandedLog] = useState<number | null>(null);
   const [, setSeenTick] = useState(0);
   const [mkt, setMkt] = useState<MarketOverview | null>(null);
+  const [env, setEnv] = useState<MarketEnv | null>(null);
   // 抽屉打开时的已读水位：流水里 id 大于它的行视为"新信号"高亮
   const seenAtOpen = useRef<Record<string, number>>({});
 
@@ -253,7 +278,10 @@ export default function ExecutorsPage() {
 
   // 大盘环境：60s 一拍（后端同频缓存）；失败静默，不阻塞执行器列表
   useEffect(() => {
-    const load = () => api.marketOverview().then(setMkt).catch(() => {});
+    const load = () => {
+      api.marketOverview().then(setMkt).catch(() => {});
+      api.marketEnv().then(setEnv).catch(() => {});   // 双指标（FNG × 新闻情绪）
+    };
     load();
     const id = setInterval(load, 60_000);
     return () => clearInterval(id);
@@ -377,10 +405,10 @@ export default function ExecutorsPage() {
         </div>
       </div>
 
-      {/* 大盘环境条：极端情绪时高亮预警 */}
+      {/* 大盘环境条：双指标任一极端时高亮预警，同向共振再叠加醒目提示 */}
       {mkt && (
         <div className={`flex items-center gap-4 border-b px-4 py-1.5 text-[10px] ${
-          (mkt.fng && (mkt.fng.value <= 20 || mkt.fng.value >= 80))
+          (env?.alert || (mkt.fng && (mkt.fng.value <= 20 || mkt.fng.value >= 80)))
             ? "border-warn/40 bg-warn/10" : "border-border bg-card"
         }`}>
           <span className="section-label">ENV / 大盘环境</span>
@@ -394,6 +422,23 @@ export default function ExecutorsPage() {
             </span>
           ) : (
             <span className="text-muted-foreground">恐慌贪婪指数暂不可用</span>
+          )}
+          {env?.news && env.news.score != null && (
+            <span>
+              新闻情绪 <span className={`num font-bold ${
+                env.news_state === "bearish" ? "text-down" : env.news_state === "bullish" ? "text-up" : ""
+              }`}>
+                {env.news.score >= 0 ? "+" : ""}{env.news.score.toFixed(3)}
+              </span>
+              <span className="text-muted-foreground">（{env.news.count} 条）</span>
+              {env.news_state === "bearish" && <span className="ml-1 text-warn">新闻利空期</span>}
+              {env.news_state === "bullish" && <span className="ml-1 text-warn">新闻利好期</span>}
+            </span>
+          )}
+          {env?.resonance && (
+            <span className="font-bold text-warn">
+              {env.resonance === "bearish" ? "⚠ 恐慌+利空共振" : "⚠ 贪婪+利好共振"}
+            </span>
           )}
           <span className="text-muted-foreground">
             涨 <span className="num text-up">{mkt.breadth.advancers}</span> /
@@ -481,7 +526,7 @@ export default function ExecutorsPage() {
                     </TableCell>
                     <TableCell className="py-2 text-[11px]">
                       {(() => {
-                        const hint = pos ? envHint(mkt?.fng?.value, pos.side) : null;
+                        const hint = pos ? envHint(env, pos.side) : null;
                         return hint
                           ? <span className={`text-[10px] ${hint.cls}`}>{hint.label}</span>
                           : <span className="text-muted-foreground">—</span>;

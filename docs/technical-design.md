@@ -320,6 +320,7 @@ erDiagram
 | POST | `/api/v1/backtests/sweep` | 参数扫描（网格 ≤24 组，共享 K 线） |
 | POST | `/api/v1/backtests/walkforward` | Walk-Forward 走步验证（OOS 自动存档） |
 | GET | `/api/v1/market/overview` | 大盘总览（FNG + 涨跌家数 + 热力图，60s 缓存） |
+| GET | `/api/v1/market/env` | 双指标环境快照（FNG × 新闻情绪，极端预警 + 同向共振） |
 | GET | `/api/v1/news` | 新闻流（可按小时窗过滤） |
 | GET | `/api/v1/news/sentiment` | 新闻情绪聚合（半衰期 12h 时间衰减加权） |
 | POST | `/api/v1/news/collect` | 手动触发一轮采集 |
@@ -359,7 +360,7 @@ erDiagram
 - [x] 成本敏感性（费率 × 滑点网格重跑，验证策略对成本假设的稳健性）
 - [x] 大盘总览页（FNG 恐慌贪婪 + 涨跌家数 + 成交额热力图，60s 缓存）
 - [x] 新闻情绪（多源 RSS 定时采集 + 两级去重 + CryptoBERT 打标 + 24h 时间衰减加权聚合）
-- [ ] 新闻情绪接入执行器 ENV 预警（与 FNG 双指标联动）
+- [x] 新闻情绪接入执行器 ENV 预警（与 FNG 双指标联动）
 
 **二期（AI Agent 助手）**
 - [ ] 只读工具集（结果查询、归因、信号解释）

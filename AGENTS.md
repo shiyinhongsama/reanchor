@@ -16,7 +16,7 @@
 ```bash
 # 后端（在 backend/ 下；含 torch，必须用项目 venv）
 PYTHONPATH=. .venv/Scripts/python -m uvicorn app.main:app --port 8000 --log-level warning
-PYTHONPATH=. python tests/<name>.py          # 单组测试，共17组
+PYTHONPATH=. python tests/<name>.py          # 单组测试，共18组
 
 # 前端（在 frontend/ 下）
 npm run dev -- --host 127.0.0.1
@@ -26,7 +26,7 @@ npm run build                                 # 提交前必跑
 ## 硬性规则（改动前必读）
 
 1. **无前视偏差**：信号只用已收盘 K 线；`pd.Timestamp(ms, unit="ms", tz="UTC")`（缺 `unit="ms"` 会把毫秒当纳秒）。
-2. **测试先行**：17 组测试全绿才能提交。`test_engine_smoke` 锚定研究基线 ±3pp——改信号/仓位/止损逻辑必红，需先确认是有意变更。
+2. **测试先行**：18 组测试全绿才能提交。`test_engine_smoke` 锚定研究基线 ±3pp——改信号/仓位/止损逻辑必红，需先确认是有意变更。
 3. **测试隔离**：换 FakeAdapter 的模块必须同步替换模块级 `SessionLocal`（`bt.SessionLocal = Session` 等），否则 K 线缓存污染开发库。
 4. **走步验证存档**：WF 的 OOS 拼接结果自动落 `backtest_runs`，策略名带 `·WF` 后缀；OOS 段跨折不逐笔记录，笔数为 0 属正常。
 5. **K线缓存**：只入库已收盘 K 线，尾部 2 根每次回拉校验；读写异常须降级为直拉，不得中断主流程。
@@ -42,5 +42,5 @@ npm run build                                 # 提交前必跑
 
 ## 路线图
 
-- 一期收尾：新闻情绪接入执行器 ENV 预警（与 FNG 双指标联动）
+- 一期已收尾：双指标 ENV 预警（FNG × 新闻情绪，样本量门槛 ≥10 条、|score|≥0.2 判极端，同向才报共振）
 - 二期：AI Agent 交易助手（只读工具集起步）

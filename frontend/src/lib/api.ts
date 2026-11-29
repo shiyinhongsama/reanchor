@@ -366,6 +366,16 @@ export interface NewsSentiment {
   neutral: number;
 }
 
+/** 双指标环境快照：FNG × 新闻情绪（后端阈值判定，前端只渲染）。 */
+export interface MarketEnv {
+  fng: { value: number; label: string; prev_value?: number } | null;
+  fng_state: "fear" | "greed" | null;
+  news: NewsSentiment | null;
+  news_state: "bearish" | "bullish" | null;
+  alert: boolean;
+  resonance: "bearish" | "bullish" | null;
+}
+
 export const TIMEFRAMES = ["1m","5m","15m","30m","1h","2h","4h","6h","8h","12h","1d","2d","1w"] as const;
 
 // ---------- 调用 ----------
@@ -435,6 +445,7 @@ export const api = {
       `/executors/${id}/bars?limit=${limit}`),
 
   marketOverview: () => req<MarketOverview>("/market/overview"),
+  marketEnv: (hours = 24) => req<MarketEnv>(`/market/env?hours=${hours}`),
   news: (hours = 48, limit = 60) =>
     req<{ news: NewsItem[] }>(`/news?hours=${hours}&limit=${limit}`),
   newsSentiment: (hours = 24) => req<NewsSentiment>(`/news/sentiment?hours=${hours}`),
