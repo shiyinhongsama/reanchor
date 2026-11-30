@@ -17,20 +17,12 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ACTION_LABEL, executorActionLabel } from "@/lib/executorDisplay";
 
 const STATUS_LED: Record<string, { cls: string; label: string }> = {
   running: { cls: "led-live", label: "运行中" },
   paused: { cls: "led-off", label: "已暂停" },
   stopped: { cls: "led-down", label: "已停止" },
-};
-
-const ACTION_LABEL: Record<string, { label: string; cls: string }> = {
-  open: { label: "开仓", cls: "text-up" },
-  close: { label: "平仓", cls: "text-down" },
-  trail_stop: { label: "重锚止损", cls: "text-primary" },
-  hold: { label: "持有/等待", cls: "text-muted-foreground" },
-  error: { label: "错误", cls: "text-warn" },
-  circuit_break: { label: "熔断暂停", cls: "text-down" },
 };
 
 const CHK_LABEL: Record<string, string> = {
@@ -506,7 +498,7 @@ export default function ExecutorsPage() {
                 const unread = ex.latest_signal != null
                   && ex.latest_signal.id > (seenSignals.get()[ex.id] ?? 0);
                 const latestAction = ex.latest_signal
-                  ? (ACTION_LABEL[ex.latest_signal.action]?.label ?? ex.latest_signal.action)
+                  ? executorActionLabel(ex.latest_signal.action, pos != null)
                   : null;
                 return (
                   <TableRow key={ex.id} className="cursor-pointer border-border/60 transition-colors hover:bg-panel"
