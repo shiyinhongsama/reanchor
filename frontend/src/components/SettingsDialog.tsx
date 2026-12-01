@@ -83,7 +83,7 @@ export default function SettingsDialog({ open, onOpenChange }: {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto p-4 sm:max-w-md sm:p-6">
         <DialogHeader>
           <DialogTitle className="text-sm tracking-[0.15em]">SETTINGS / 设置</DialogTitle>
         </DialogHeader>
@@ -134,7 +134,7 @@ export default function SettingsDialog({ open, onOpenChange }: {
           {/* 实盘总开关 */}
           <div className="space-y-2 border-t border-border pt-3">
             <div className="section-label">实盘总开关</div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[11px]">
                 <span className={view?.live_enabled ? "led-warn" : "led-off"} />
                 {view?.live_enabled ? "实盘已启用：执行器下真实订单" : "DRY-RUN：全部模拟成交"}

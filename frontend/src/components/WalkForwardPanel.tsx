@@ -99,7 +99,7 @@ export default function WalkForwardPanel() {
 
       {open && (
         <div className="space-y-3 border-t border-border px-3 py-3">
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div>
               <Label className="text-[10px] text-muted-foreground">策略模板</Label>
               <Select value={form.strategy} onValueChange={(v) => setForm({ ...form, strategy: v })}>
@@ -163,7 +163,7 @@ export default function WalkForwardPanel() {
           {numParams.length > 0 && (
             <div>
               <div className="section-label mb-1.5">寻优网格（逗号分隔；留空 = 固定默认值）</div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {numParams.map(([k, spec]) => (
                   <div key={k}>
                     <Label className="text-[10px] text-muted-foreground">{k}（默认 {String(spec.default)}）</Label>
@@ -188,7 +188,7 @@ export default function WalkForwardPanel() {
 
           {res && (
             <div className="space-y-3 border-t border-border pt-3">
-              <div className="grid grid-cols-6 gap-2">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
                 <Metric label="盈利折数" value={res.aggregate.profitable_folds} />
                 <Metric label="OOS 平均年化" value={pct(res.aggregate.mean_annualized)}
                   tone={pnlClass(res.aggregate.mean_annualized) === "text-up" ? "up" : "down"} />

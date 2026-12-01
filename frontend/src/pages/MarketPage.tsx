@@ -43,6 +43,17 @@ function heatPrice(v: number): string {
   return px(v);
 }
 
+function RangePosition({ ticker }: { ticker: MarketTicker }) {
+  const range = ticker.high_24h - ticker.low_24h;
+  const pos = range > 0 ? (ticker.last - ticker.low_24h) / range : 0.5;
+  return (
+    <div className="relative h-1.5 w-full min-w-20 rounded bg-panel sm:w-32">
+      <div className="absolute top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-primary"
+        style={{ left: `calc(${Math.min(Math.max(pos, 0), 1) * 100}% - 4px)` }} />
+    </div>
+  );
+}
+
 export default function MarketPage() {
   const [data, setData] = useState<MarketOverview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -70,22 +81,22 @@ export default function MarketPage() {
   const fng = data?.fng;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <div className="flex items-center gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:p-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="section-label">MARKET / 大盘总览</span>
         {data && (
-          <span className="text-[10px] text-muted-foreground">
-            截至 {data.as_of.replace("T", " ").slice(0, 19)}
+          <span className="num text-[10px] text-muted-foreground">
+            截至 {data.as_of.replace("T", " ").slice(5, 16)}
           </span>
         )}
-        <Button size="sm" variant="outline" className="ml-auto h-7 text-xs" onClick={load} disabled={loading}>
+        <Button size="sm" variant="outline" className="ml-auto h-8 text-xs" onClick={load} disabled={loading}>
           <RefreshCw size={12} className={`mr-1 ${loading ? "animate-spin" : ""}`} /> 刷新
         </Button>
       </div>
 
       {error && <div className="border border-down/40 bg-down/10 p-2 text-[11px] text-down">{error}</div>}
 
-      {/* 指标卡 */}
+      {/* 指标卡：双列保留密度，较宽屏幕逐步展开。 */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
         <Metric
           label="恐慌贪婪指数"
@@ -105,10 +116,10 @@ export default function MarketPage() {
       </div>
 
       {/* 热力图：成交额 TOP24，瓦片大小 = 成交额权重，颜色 = 24h 涨跌 */}
-      <div className="rounded-md border border-border bg-card p-3">
+      <div className="rounded-md border border-border bg-card p-2.5 sm:p-3">
         <div className="section-label mb-2">HEATMAP / 热力图（按 24h 成交额）</div>
         {data && data.heatmap.length > 0 ? (
-          <div className="grid auto-rows-[64px] grid-cols-3 gap-1 sm:grid-cols-4 xl:grid-cols-6">
+          <div className="grid auto-rows-[64px] grid-cols-2 gap-1 min-[420px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-6">
             {data.heatmap.map((t, i) => (
               <div key={t.symbol}
                 className={`flex flex-col justify-between overflow-hidden rounded-sm p-2 transition-transform hover:scale-[1.02] ${tileSpan(i)}`}
@@ -139,8 +150,9 @@ export default function MarketPage() {
       {/* 新闻情绪 + 新闻流 */}
       <NewsPanel />
 
-      {/* 明细表 */}
-      {data && data.heatmap.length > 0 && (        <div className="rounded-md border border-border bg-card">
+      {/* 桌面明细表 */}
+      {data && data.heatmap.length > 0 && (
+        <div data-desktop-table="market" className="hidden rounded-md border border-border bg-card md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -152,30 +164,48 @@ export default function MarketPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.heatmap.map((t: MarketTicker) => {
-                const range = t.high_24h - t.low_24h;
-                const pos = range > 0 ? (t.last - t.low_24h) / range : 0.5;
-                return (
-                  <TableRow key={t.symbol} className="border-border/60 hover:bg-panel">
-                    <TableCell className="py-1.5 text-[11px] font-bold">{t.symbol}</TableCell>
-                    <TableCell className="num py-1.5 text-right text-[11px]">${num(t.last)}</TableCell>
-                    <TableCell className={`num py-1.5 text-right text-[11px] font-medium ${t.change_pct >= 0 ? "text-up" : "text-down"}`}>
-                      {t.change_pct >= 0 ? "+" : ""}{t.change_pct.toFixed(2)}%
-                    </TableCell>
-                    <TableCell className="num py-1.5 text-right text-[11px] text-muted-foreground">
-                      ${compactUsd(t.volume_usd)}
-                    </TableCell>
-                    <TableCell className="py-1.5">
-                      <div className="relative h-1.5 w-32 rounded bg-panel">
-                        <div className="absolute top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-primary"
-                          style={{ left: `calc(${Math.min(Math.max(pos, 0), 1) * 100}% - 4px)` }} />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
+              {data.heatmap.map((t) => (
+                <TableRow key={t.symbol} className="border-border/60 hover:bg-panel">
+                  <TableCell className="py-1.5 text-[11px] font-bold">{t.symbol}</TableCell>
+                  <TableCell className="num py-1.5 text-right text-[11px]">${num(t.last)}</TableCell>
+                  <TableCell className={`num py-1.5 text-right text-[11px] font-medium ${t.change_pct >= 0 ? "text-up" : "text-down"}`}>
+                    {t.change_pct >= 0 ? "+" : ""}{t.change_pct.toFixed(2)}%
+                  </TableCell>
+                  <TableCell className="num py-1.5 text-right text-[11px] text-muted-foreground">
+                    ${compactUsd(t.volume_usd)}
+                  </TableCell>
+                  <TableCell className="py-1.5"><RangePosition ticker={t} /></TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
+        </div>
+      )}
+
+      {/* 手机明细：所有字段直接展示，无需横向滚动。 */}
+      {data && data.heatmap.length > 0 && (
+        <div data-mobile-list="market" className="divide-y divide-border rounded-md border border-border bg-card md:hidden">
+          {data.heatmap.map((t) => (
+            <div key={t.symbol} data-mobile-item className="space-y-2 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-bold">{t.symbol}</span>
+                <span className={`num text-xs font-medium ${t.change_pct >= 0 ? "text-up" : "text-down"}`}>
+                  {t.change_pct >= 0 ? "+" : ""}{t.change_pct.toFixed(2)}%
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div><div className="section-label">最新价</div><div className="num mt-1">${num(t.last)}</div></div>
+                <div><div className="section-label">24h 成交</div><div className="num mt-1">${compactUsd(t.volume_usd)}</div></div>
+              </div>
+              <div>
+                <div className="section-label mb-2">24h 区间位置</div>
+                <RangePosition ticker={t} />
+                <div className="num mt-1 flex justify-between text-[10px] text-muted-foreground">
+                  <span>${heatPrice(t.low_24h)}</span><span>${heatPrice(t.high_24h)}</span>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

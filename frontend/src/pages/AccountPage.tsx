@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { KeyRound, RefreshCw, ShieldCheck, WalletCards } from "lucide-react";
 import { api, type AccountSnapshot } from "@/lib/api";
 import { num, pnlClass, px, ts } from "@/lib/format";
@@ -13,6 +13,15 @@ function usdt(v: number | null | undefined): string {
 
 function price(v: number): string {
   return v > 0 ? px(v) : "—";
+}
+
+function PositionField({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="section-label">{label}</div>
+      <div className={`num mt-1 break-words text-[11px] ${className}`}>{children}</div>
+    </div>
+  );
 }
 
 export default function AccountPage() {
@@ -43,7 +52,7 @@ export default function AccountPage() {
   const totalPositionPnl = positions.reduce((sum, p) => sum + p.unrealised_pnl, 0);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:p-4">
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="section-label">ACCOUNT / 账户与持仓</span>
         <Badge variant="outline" className="h-5 rounded-sm px-1.5 text-[10px] font-normal">
@@ -58,20 +67,20 @@ export default function AccountPage() {
         <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
           <ShieldCheck size={12} className="text-primary" /> 只读查询
         </span>
-        {data && <span className="text-[10px] text-muted-foreground">更新于 {ts(data.as_of)} UTC</span>}
-        <Button size="sm" variant="outline" className="ml-auto h-7 text-xs" onClick={load} disabled={loading}>
+        {data && <span className="num text-[10px] text-muted-foreground">更新于 {ts(data.as_of)} UTC</span>}
+        <Button size="sm" variant="outline" className="ml-auto h-8 text-xs" onClick={load} disabled={loading}>
           <RefreshCw size={12} className={`mr-1 ${loading ? "animate-spin" : ""}`} /> 刷新
         </Button>
       </div>
 
       {error && (
-        <div className="border border-down/40 bg-down/10 px-3 py-2 text-[11px] text-down">
+        <div className="border border-down/40 bg-down/10 px-3 py-2 text-[11px] leading-relaxed text-down">
           {error}。请检查 Gate API 的合约读取权限；此页面不会发起任何交易。
         </div>
       )}
 
       {data && !data.configured ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-md border border-dashed border-border bg-card/40 p-8 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center rounded-md border border-dashed border-border bg-card/40 p-6 text-center sm:p-8">
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
             <KeyRound size={22} />
           </div>
@@ -98,18 +107,19 @@ export default function AccountPage() {
               hint="不含未实现盈亏" />
           </div>
 
-          <div className="overflow-hidden rounded-md border border-border bg-card">
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+          <div className="rounded-md border border-border bg-card">
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
               <WalletCards size={14} className="text-primary" />
               <span className="section-label">POSITIONS / 实际持仓</span>
               <span className="text-[10px] text-muted-foreground">{positions.length} 个合约</span>
               {positions.length > 0 && (
-                <span className={`num ml-auto text-[11px] ${pnlClass(totalPositionPnl)}`}>
+                <span className={`num w-full text-[11px] sm:ml-auto sm:w-auto ${pnlClass(totalPositionPnl)}`}>
                   合计浮盈 {totalPositionPnl >= 0 ? "+" : ""}{num(totalPositionPnl, 2)} USDT
                 </span>
               )}
             </div>
-            <div className="overflow-x-auto">
+
+            <div data-desktop-table="account" className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow className="border-border hover:bg-transparent">
@@ -150,19 +160,47 @@ export default function AccountPage() {
                       <TableCell className="num py-2 text-right text-[11px] text-muted-foreground">{usdt(p.margin)}</TableCell>
                     </TableRow>
                   ))}
-                  {positions.length === 0 && (
-                    <TableRow className="border-border/60 hover:bg-transparent">
-                      <TableCell colSpan={10} className="h-36 text-center text-xs text-muted-foreground">
-                        {loading && !data ? "正在读取 Gate 账户…" : "当前无实际持仓"}
-                      </TableCell>
-                    </TableRow>
-                  )}
                 </TableBody>
               </Table>
             </div>
+
+            <div data-mobile-list="account" className="divide-y divide-border md:hidden">
+              {positions.map((p) => (
+                <div key={`${p.contract}-${p.side}`} data-mobile-item className="space-y-3 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold">{p.contract}</span>
+                    <span className={`inline-flex rounded-sm border px-1.5 py-0.5 text-[10px] ${p.side === "long" ? "border-up/30 bg-up/10 text-up" : "border-down/30 bg-down/10 text-down"}`}>
+                      {p.side === "long" ? "做多" : "做空"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                    <PositionField label="数量（张）">{num(Math.abs(p.size), 0)}</PositionField>
+                    <PositionField label="名义价值">{usdt(p.value)}</PositionField>
+                    <PositionField label="开仓均价">{price(p.entry_price)}</PositionField>
+                    <PositionField label="标记价格">{price(p.mark_price)}</PositionField>
+                    <PositionField label="未实现盈亏" className={pnlClass(p.unrealised_pnl)}>
+                      {p.unrealised_pnl >= 0 ? "+" : ""}{num(p.unrealised_pnl, 2)}
+                    </PositionField>
+                    <PositionField label="杠杆">
+                      {p.leverage === 0
+                        ? `全仓${p.cross_leverage_limit > 0 ? ` · ${num(p.cross_leverage_limit, 0)}x` : ""}`
+                        : `${num(p.leverage, 0)}x`}
+                    </PositionField>
+                    <PositionField label="强平价格">{price(p.liq_price)}</PositionField>
+                    <PositionField label="保证金">{usdt(p.margin)}</PositionField>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {positions.length === 0 && (
+              <div className="flex h-36 items-center justify-center text-center text-xs text-muted-foreground">
+                {loading && !data ? "正在读取 Gate 账户…" : "当前无实际持仓"}
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap justify-between gap-2 text-[10px] leading-4 text-muted-foreground">
+          <div className="flex flex-col gap-1 text-[10px] leading-4 text-muted-foreground sm:flex-row sm:flex-wrap sm:justify-between sm:gap-2">
             <span>数据直接来自 Gate 私有只读接口，与执行器本地账面状态无关。</span>
             <span>每 30 秒自动刷新 · 数量单位为合约张数 · 权益 = 钱包余额 + 未实现盈亏</span>
           </div>

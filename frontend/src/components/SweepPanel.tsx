@@ -104,7 +104,7 @@ export default function SweepPanel({ onDone }: { onDone: (jobIds: string[]) => v
 
       {open && (
         <div className="border-t border-border p-3">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <Label className="text-[11px] text-muted-foreground">品种（逗号分隔）</Label>
               <Input className={field} value={form.symbols}

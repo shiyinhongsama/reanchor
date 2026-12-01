@@ -12,6 +12,14 @@ import SettingsDialog from "@/components/SettingsDialog";
 import LogoMark from "@/components/LogoMark";
 import { Toaster } from "@/components/ui/sonner";
 
+const NAV_ITEMS = [
+  { to: "/market", label: "大盘", desktopLabel: "大盘", icon: Globe },
+  { to: "/backtest", label: "回测", desktopLabel: "回测工作台", icon: FlaskConical },
+  { to: "/executors", label: "执行器", desktopLabel: "执行器", icon: Activity },
+  { to: "/account", label: "账户", desktopLabel: "账户", icon: WalletCards },
+  { to: "/compare", label: "对比", desktopLabel: "对比", icon: GitCompareArrows },
+];
+
 function useUtcClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -51,67 +59,81 @@ function Header() {
     return () => { stop = true; clearInterval(id); };
   }, []);
 
-  const tab = ({ isActive }: { isActive: boolean }) =>
-    `whitespace-nowrap px-3 py-2 text-xs tracking-[0.15em] transition-colors border-b-2 cursor-pointer ${
+  const desktopTab = ({ isActive }: { isActive: boolean }) =>
+    `whitespace-nowrap px-3 py-2 text-xs tracking-[0.12em] transition-colors border-b-2 cursor-pointer ${
       isActive
         ? "border-primary text-primary"
         : "border-transparent text-muted-foreground hover:text-foreground"
     }`;
 
   return (
-    <header className="flex min-h-12 flex-wrap items-center border-b border-border bg-card px-4">
-      <div className="flex h-12 shrink-0 items-center gap-2.5">
-        <LogoMark size={28} className="shrink-0 text-primary" />
-        <span className="whitespace-nowrap text-sm font-bold tracking-[0.2em]">
-          RE<span className="text-primary">·</span>ANCHOR
-        </span>
-        <span className={`ml-1 ${alive ? "led-live" : "led-off"}`} />
-      </div>
-
-      <nav className="order-3 flex h-10 w-full items-center gap-1 overflow-x-auto md:order-none md:ml-6 md:h-auto md:w-auto md:self-stretch">
-        <NavLink to="/market" className={tab}>
-          <span className="inline-flex items-center gap-1.5"><Globe size={13} />大盘</span>
-        </NavLink>
-        <NavLink to="/backtest" className={tab}>
-          <span className="inline-flex items-center gap-1.5"><FlaskConical size={13} />回测工作台</span>
-        </NavLink>
-        <NavLink to="/executors" className={tab}>
-          <span className="inline-flex items-center gap-1.5"><Activity size={13} />执行器</span>
-        </NavLink>
-        <NavLink to="/account" className={tab}>
-          <span className="inline-flex items-center gap-1.5"><WalletCards size={13} />账户</span>
-        </NavLink>
-        <NavLink to="/compare" className={tab}>
-          <span className="inline-flex items-center gap-1.5"><GitCompareArrows size={13} />对比</span>
-        </NavLink>
-      </nav>
-
-      <div className="ml-auto flex h-12 items-center gap-4 text-[11px] text-muted-foreground">
-        {live && (
-          <span className="hidden items-center gap-1.5 lg:flex">
-            <span className={live.enabled ? "led-warn" : "led-off"} />
-            {live.enabled ? "实盘已启用" : "DRY-RUN"}
-            <span className="text-foreground">{live.running_executors}</span> 运行中
+    <>
+      <header className="sticky top-0 z-40 flex min-h-12 items-center border-b border-border bg-card px-3 sm:px-4">
+        <NavLink to="/market" className="flex h-12 shrink-0 items-center gap-2.5" aria-label="ReAnchor 首页">
+          <LogoMark size={28} className="shrink-0 text-primary" />
+          <span className="whitespace-nowrap text-sm font-bold tracking-[0.16em]">
+            RE<span className="text-primary">·</span>ANCHOR
           </span>
-        )}
-        <span className="num hidden text-muted-foreground xl:inline">{clock}</span>
-        <button
-          className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"
-          onClick={() => setSettingsOpen(true)}
-          title="设置（API 凭证 / 实盘开关）"
-        >
-          <Settings size={13} />
-        </button>
-        <button
-          className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-down"
-          onClick={logout}
-          title="退出登录"
-        >
-          <LogOut size={13} />
-        </button>
-      </div>
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-    </header>
+          <span className={`ml-1 ${alive ? "led-live" : "led-off"}`} />
+        </NavLink>
+
+        <nav className="ml-6 hidden items-center gap-1 self-stretch md:flex" aria-label="桌面主导航">
+          {NAV_ITEMS.map(({ to, desktopLabel, icon: Icon }) => (
+            <NavLink key={to} to={to} className={desktopTab}>
+              <span className="inline-flex items-center gap-1.5"><Icon size={13} />{desktopLabel}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="ml-auto flex h-12 items-center gap-2 text-[11px] text-muted-foreground sm:gap-3">
+          {live && (
+            <span className="hidden items-center gap-1.5 lg:flex">
+              <span className={live.enabled ? "led-warn" : "led-off"} />
+              {live.enabled ? "实盘已启用" : "DRY-RUN"}
+              <span className="text-foreground">{live.running_executors}</span> 运行中
+            </span>
+          )}
+          <span className="num hidden text-muted-foreground xl:inline">{clock}</span>
+          <button
+            className="flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:text-primary"
+            onClick={() => setSettingsOpen(true)}
+            title="设置（API 凭证 / 实盘开关）"
+            aria-label="设置"
+          >
+            <Settings size={16} />
+          </button>
+          <button
+            className="flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:text-down"
+            onClick={logout}
+            title="退出登录"
+            aria-label="退出登录"
+          >
+            <LogOut size={16} />
+          </button>
+        </div>
+        <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      </header>
+
+      {/* 手机端五个核心入口等宽平铺，避免导航被藏在横向滚动条后。 */}
+      <nav
+        data-mobile-nav="true"
+        aria-label="移动端主导航"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      >
+        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) => `flex h-16 min-w-0 flex-col items-center justify-center gap-1 border-t-2 text-[10px] transition-colors ${
+              isActive ? "border-primary bg-primary/5 text-primary" : "border-transparent text-muted-foreground"
+            }`}
+          >
+            <Icon size={17} strokeWidth={1.8} />
+            <span className="max-w-full truncate px-0.5">{label}</span>
+          </NavLink>
+        ))}
+      </nav>
+    </>
   );
 }
 
@@ -135,7 +157,7 @@ export default function App() {
   return (
     <div className="flex min-h-dvh flex-col bg-background lg:h-dvh lg:overflow-hidden">
       <Header />
-      <main className="flex min-h-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <Routes>
           <Route path="/" element={<Navigate to="/market" replace />} />
           <Route path="/market" element={<MarketPage />} />

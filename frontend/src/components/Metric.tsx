@@ -10,10 +10,10 @@ export default function Metric({
   hint?: string;
 }) {
   return (
-    <div className="border border-border bg-card px-3 py-2.5">
-      <div className="section-label">{label}</div>
+    <div className="min-w-0 border border-border bg-card px-2.5 py-2.5 sm:px-3">
+      <div className="section-label break-words">{label}</div>
       <div
-        className={`num mt-1 text-lg font-medium leading-none ${
+        className={`num mt-1 break-words text-base font-medium leading-tight sm:text-lg sm:leading-none ${
           tone === "up" ? "text-up" : tone === "down" ? "text-down" : "text-foreground"
         }`}
       >

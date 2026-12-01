@@ -35,8 +35,8 @@ export default function NewsPanel() {
   const scorePct = sent?.score != null ? (sent.score + 1) / 2 : null;  // [-1,1] → [0,1]
 
   return (
-    <div className="rounded-md border border-border bg-card p-3">
-      <div className="mb-2 flex items-center gap-3">
+    <div className="rounded-md border border-border bg-card p-2.5 sm:p-3">
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="section-label">NEWS / 新闻情绪</span>
         {sent && sent.count > 0 && (
           <span className="text-[10px] text-muted-foreground">
@@ -72,22 +72,24 @@ export default function NewsPanel() {
             const s = n.sentiment ? SENT_STYLE[n.sentiment] : null;
             return (
               <a key={n.id} href={n.url || undefined} target="_blank" rel="noreferrer"
-                className="flex items-baseline gap-2 rounded-sm px-1.5 py-1 transition-colors hover:bg-panel">
-                <span className={`shrink-0 text-[10px] font-bold ${s?.cls ?? "text-muted-foreground/40"}`}>
+                className="flex items-start gap-2 rounded-sm px-1.5 py-2 transition-colors hover:bg-panel">
+                <span className={`shrink-0 pt-0.5 text-[10px] font-bold ${s?.cls ?? "text-muted-foreground/40"}`}>
                   {s?.label ?? "·"}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[11px]">{n.title}</span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">{n.source}</span>
-                <span className="num shrink-0 text-[10px] text-muted-foreground">
-                  {n.published_at ? ts(n.published_at) : "—"}
+                <span className="min-w-0 flex-1">
+                  <span className="block whitespace-normal break-words text-[11px] leading-5">{n.title}</span>
+                  <span className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] text-muted-foreground">
+                    <span>{n.source}</span>
+                    <span className="num">{n.published_at ? ts(n.published_at) : "—"}</span>
+                  </span>
                 </span>
               </a>
             );
           })}
         </div>
       ) : (
-        <div className="flex h-16 items-center justify-center text-xs text-muted-foreground">
-          <Newspaper size={13} className="mr-1.5" />
+        <div className="flex h-16 items-center justify-center text-center text-xs text-muted-foreground">
+          <Newspaper size={13} className="mr-1.5 shrink-0" />
           {failed ? "—" : "新闻采集中（每 15 分钟一轮），稍后自动出现"}
         </div>
       )}

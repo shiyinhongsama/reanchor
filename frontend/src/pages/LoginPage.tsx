@@ -29,7 +29,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
+    <div className="flex min-h-dvh items-center justify-center bg-background p-4">
       {/* 背景网格装饰 */}
       <div className="pointer-events-none absolute inset-0 opacity-[0.04]"
            style={{
@@ -39,7 +39,7 @@ export default function LoginPage() {
            }} />
 
       <form onSubmit={submit}
-            className="relative w-[340px] rounded-md border border-border bg-card p-8 shadow-2xl">
+            className="relative w-full max-w-[340px] rounded-md border border-border bg-card p-6 shadow-2xl sm:p-8">
         <div className="mb-8 flex flex-col items-center text-center">
           <LogoMark size={48} className="mb-4 text-primary" />
           <div className="text-xl font-bold tracking-[0.25em]">

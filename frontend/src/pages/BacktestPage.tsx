@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 const SERIES_COLORS = ["#22d3ee", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#60a5fa"];
 
@@ -185,11 +186,13 @@ export default function BacktestPage() {
     : null;
 
   const running = job && (job.status === "pending" || job.status === "running");
+  const isMobile = useIsMobile();
+  const chartHeight = isMobile ? 280 : 380;
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)_300px]">
+    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)_300px]">
       {/* 左：参数面板 */}
-      <aside className="space-y-4 overflow-y-auto border-r border-border bg-card p-4">
+      <aside className="space-y-4 overflow-y-auto border-b border-border bg-card p-3 sm:p-4 lg:border-b-0 lg:border-r">
         <div>
           <div className="section-label mb-2">STRATEGY / 策略</div>
           <Select
@@ -330,9 +333,9 @@ export default function BacktestPage() {
       </aside>
 
       {/* 中：资金曲线 / K线 + 交易明细 */}
-      <section className="flex min-h-0 flex-col">
-        <div className="border-b border-border px-4 py-2">
-          <div className="flex items-center gap-4">
+      <section className="flex min-h-0 min-w-0 flex-col">
+        <div className="border-b border-border px-3 py-2 sm:px-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="section-label">
               {chartMode === "equity" ? "EQUITY / 资金曲线" : `KLINE / ${klineSymbol ?? ""}`}
             </span>
@@ -344,35 +347,28 @@ export default function BacktestPage() {
             ))}
             <div className="ml-auto flex gap-1">
               {(["equity", "kline"] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setChartMode(m)}
-                  className={`px-2.5 py-1 text-[10px] tracking-wider transition-colors ${
-                    chartMode === m
-                      ? "bg-primary/15 text-primary"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
+                <button key={m} onClick={() => setChartMode(m)}
+                  className={`min-h-8 px-2.5 py-1 text-[10px] tracking-wider transition-colors ${chartMode === m ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}>
                   {m === "equity" ? "资金曲线" : "K 线"}
                 </button>
               ))}
             </div>
           </div>
         </div>
-        <div className="p-2">
+        <div className="p-1 sm:p-2">
           {chartMode === "kline" ? (
             candles.length > 0 ? (
-              <CandleChart candles={candles} markers={markers} height={380} />
+              <CandleChart candles={candles} markers={markers} height={chartHeight} />
             ) : (
-              <div className="flex h-[380px] items-center justify-center border border-dashed border-border text-xs text-muted-foreground">
+              <div className="flex items-center justify-center border border-dashed border-border px-4 text-center text-xs leading-relaxed text-muted-foreground" style={{ height: chartHeight }}>
                 {klineBusy ? "K 线加载中…" : result ? "K 线暂不可用" : "> 运行回测后切换到 K 线查看买卖点"}
               </div>
             )
           ) : series.length > 0 ? (
-            <EquityChart series={series} height={380} />
+            <EquityChart series={series} height={chartHeight} />
           ) : (
-            <div className="flex h-[380px] items-center justify-center border border-dashed border-border text-xs text-muted-foreground">
-              {running ? "回测进行中，正在拉取数据与撮合…" : "> 配置左侧参数，运行回测后此处绘制资金曲线"}
+            <div className="flex items-center justify-center border border-dashed border-border px-4 text-center text-xs leading-relaxed text-muted-foreground" style={{ height: chartHeight }}>
+              {running ? "回测进行中，正在拉取数据与撮合…" : "> 配置上方参数，运行回测后此处绘制资金曲线"}
             </div>
           )}
         </div>
@@ -382,42 +378,55 @@ export default function BacktestPage() {
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {trades.length > 0 ? (
-              <Table>
-                <TableHeader className="sticky top-0 bg-card">
-                  <TableRow className="border-border hover:bg-transparent">
-                    <TableHead className="text-[10px]">品种</TableHead>
-                    <TableHead className="text-[10px]">方向</TableHead>
-                    <TableHead className="text-[10px]">开仓时间</TableHead>
-                    <TableHead className="text-[10px] text-right">开价</TableHead>
-                    <TableHead className="text-[10px]">平仓时间</TableHead>
-                    <TableHead className="text-[10px] text-right">平价</TableHead>
-                    <TableHead className="text-[10px]">原因</TableHead>
-                    <TableHead className="text-[10px] text-right">盈亏</TableHead>
-                    <TableHead className="text-[10px] text-right">事后权益</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+              <>
+                <div data-desktop-table="backtest" className="hidden md:block">
+                  <Table>
+                    <TableHeader className="sticky top-0 bg-card">
+                      <TableRow className="border-border hover:bg-transparent">
+                        <TableHead className="text-[10px]">品种</TableHead><TableHead className="text-[10px]">方向</TableHead>
+                        <TableHead className="text-[10px]">开仓时间</TableHead><TableHead className="text-[10px] text-right">开价</TableHead>
+                        <TableHead className="text-[10px]">平仓时间</TableHead><TableHead className="text-[10px] text-right">平价</TableHead>
+                        <TableHead className="text-[10px]">原因</TableHead><TableHead className="text-[10px] text-right">盈亏</TableHead>
+                        <TableHead className="text-[10px] text-right">事后权益</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {trades.map((t, i) => (
+                        <TableRow key={i} className="border-border/60 transition-colors hover:bg-panel">
+                          <TableCell className="py-1.5 text-[11px]">{t.symbol}</TableCell>
+                          <TableCell className="py-1.5"><span className={`text-[10px] font-bold ${t.side === "long" ? "text-up" : "text-down"}`}>{t.side === "long" ? "多" : "空"}</span></TableCell>
+                          <TableCell className="num py-1.5 text-[11px] text-muted-foreground">{ts(t.entry_time)}</TableCell>
+                          <TableCell className="num py-1.5 text-right text-[11px]">{px(t.entry_px)}</TableCell>
+                          <TableCell className="num py-1.5 text-[11px] text-muted-foreground">{ts(t.exit_time)}</TableCell>
+                          <TableCell className="num py-1.5 text-right text-[11px]">{px(t.exit_px)}</TableCell>
+                          <TableCell className="py-1.5 text-[11px] text-muted-foreground">{REASON_LABEL[t.reason] ?? t.reason}</TableCell>
+                          <TableCell className={`num py-1.5 text-right text-[11px] font-medium ${pnlClass(t.pnl)}`}>{t.pnl >= 0 ? "+" : ""}{num(t.pnl)}</TableCell>
+                          <TableCell className="num py-1.5 text-right text-[11px] text-muted-foreground">{num(t.equity_after)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <div data-mobile-list="backtest" className="divide-y divide-border md:hidden">
                   {trades.map((t, i) => (
-                    <TableRow key={i} className="border-border/60 transition-colors hover:bg-panel">
-                      <TableCell className="py-1.5 text-[11px]">{t.symbol}</TableCell>
-                      <TableCell className="py-1.5">
-                        <span className={`text-[10px] font-bold ${t.side === "long" ? "text-up" : "text-down"}`}>
-                          {t.side === "long" ? "多" : "空"}
-                        </span>
-                      </TableCell>
-                      <TableCell className="num py-1.5 text-[11px] text-muted-foreground">{ts(t.entry_time)}</TableCell>
-                      <TableCell className="num py-1.5 text-right text-[11px]">{px(t.entry_px)}</TableCell>
-                      <TableCell className="num py-1.5 text-[11px] text-muted-foreground">{ts(t.exit_time)}</TableCell>
-                      <TableCell className="num py-1.5 text-right text-[11px]">{px(t.exit_px)}</TableCell>
-                      <TableCell className="py-1.5 text-[11px] text-muted-foreground">{REASON_LABEL[t.reason] ?? t.reason}</TableCell>
-                      <TableCell className={`num py-1.5 text-right text-[11px] font-medium ${pnlClass(t.pnl)}`}>
-                        {t.pnl >= 0 ? "+" : ""}{num(t.pnl)}
-                      </TableCell>
-                      <TableCell className="num py-1.5 text-right text-[11px] text-muted-foreground">{num(t.equity_after)}</TableCell>
-                    </TableRow>
+                    <div key={i} data-mobile-item className="space-y-3 bg-card p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold">{t.symbol}</span>
+                        <span className={`text-[10px] font-bold ${t.side === "long" ? "text-up" : "text-down"}`}>{t.side === "long" ? "做多" : "做空"}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-3 text-[11px]">
+                        <div><div className="section-label">开仓时间</div><div className="num mt-1 text-[10px] text-muted-foreground">{ts(t.entry_time)}</div></div>
+                        <div><div className="section-label">开仓价格</div><div className="num mt-1">{px(t.entry_px)}</div></div>
+                        <div><div className="section-label">平仓时间</div><div className="num mt-1 text-[10px] text-muted-foreground">{ts(t.exit_time)}</div></div>
+                        <div><div className="section-label">平仓价格</div><div className="num mt-1">{px(t.exit_px)}</div></div>
+                        <div><div className="section-label">原因</div><div className="mt-1 text-muted-foreground">{REASON_LABEL[t.reason] ?? t.reason}</div></div>
+                        <div><div className="section-label">盈亏</div><div className={`num mt-1 font-medium ${pnlClass(t.pnl)}`}>{t.pnl >= 0 ? "+" : ""}{num(t.pnl)}</div></div>
+                        <div className="col-span-2"><div className="section-label">事后权益</div><div className="num mt-1 text-muted-foreground">{num(t.equity_after)}</div></div>
+                      </div>
+                    </div>
                   ))}
-                </TableBody>
-              </Table>
+                </div>
+              </>
             ) : (
               <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">
                 {result
@@ -432,7 +441,7 @@ export default function BacktestPage() {
       </section>
 
       {/* 右：指标面板 */}
-      <aside className="space-y-3 overflow-y-auto border-l border-border bg-card p-4">
+      <aside className="space-y-3 overflow-y-auto border-t border-border bg-card p-3 sm:p-4 lg:border-l lg:border-t-0">
         <div className="flex items-center justify-between">
           <span className="section-label">METRICS / 指标</span>
           {result && (

@@ -147,11 +147,11 @@ function CreateExecutorDialog({ strategies, onCreated }: { strategies: StrategyI
       <DialogTrigger asChild>
         <Button size="sm" className="h-8 text-xs"><Plus size={13} className="mr-1" />新建执行器</Button>
       </DialogTrigger>
-      <DialogContent className="border-border bg-card sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto border-border bg-card p-4 sm:max-w-md sm:p-6">
         <DialogHeader><DialogTitle className="text-sm tracking-wider">从策略模板创建执行器</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+            <div className="min-[420px]:col-span-2">
               <Label className="text-[10px] text-muted-foreground">名称（留空自动生成）</Label>
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="h-8 text-xs" />
             </div>
@@ -252,6 +252,68 @@ function CreateExecutorDialog({ strategies, onCreated }: { strategies: StrategyI
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ExecutorActions({ ex, mobile = false, onToggle, onChanged }: {
+  ex: Executor;
+  mobile?: boolean;
+  onToggle: (ex: Executor) => void;
+  onChanged: () => void;
+}) {
+  return (
+    <div className={`flex items-center ${mobile ? "gap-2" : "justify-end gap-1"}`}>
+      {ex.status !== "stopped" && (
+        <Button size="sm" variant={mobile ? "outline" : "ghost"}
+          className={mobile ? "h-9 px-3 text-xs" : "h-7 w-7 p-0"}
+          onClick={() => onToggle(ex)} title={ex.status === "running" ? "暂停" : "启动"}>
+          {ex.status === "running" ? <Pause size={12} /> : <Play size={12} />}
+          {mobile && <span className="ml-1.5">{ex.status === "running" ? "暂停" : "启动"}</span>}
+        </Button>
+      )}
+      <AlertDialog>
+        <AlertDialogTrigger asChild>
+          <Button size="sm" variant={mobile ? "outline" : "ghost"}
+            className={`${mobile ? "h-9 px-3 text-xs" : "h-7 w-7 p-0"} text-muted-foreground hover:text-down`}
+            title={ex.status === "stopped" ? "永久删除" : "停止"}>
+            {ex.status === "stopped" ? <Trash2 size={12} /> : <Square size={12} />}
+            {mobile && <span className="ml-1.5">{ex.status === "stopped" ? "永久删除" : "停止"}</span>}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto border-border bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-sm">
+              {ex.status === "stopped" ? `永久删除 ${ex.name}？` : `停止执行器 ${ex.name}？`}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed">
+              {ex.status === "stopped"
+                ? "将永久删除本地配置、信号流水和权益快照，无法恢复。不会在 Gate 平仓或撤单；如有残余持仓或委托，请先在 Gate 处理。"
+                : "停止后将摘除调度任务并保留历史记录，之后可永久删除。不会自动平仓或撤销 Gate 委托。"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-9 text-xs">取消</AlertDialogCancel>
+            <AlertDialogAction className="h-9 bg-destructive text-xs text-destructive-foreground"
+              onClick={async () => {
+                try {
+                  if (ex.status === "stopped") {
+                    await api.purgeExecutor(ex.id);
+                    toast.success("已永久删除");
+                  } else {
+                    await api.deleteExecutor(ex.id);
+                    toast.success("已停止");
+                  }
+                  onChanged();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : String(err));
+                }
+              }}>
+              {ex.status === "stopped" ? "永久删除" : "确认停止"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }
 
@@ -411,7 +473,7 @@ export default function ExecutorsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2.5 sm:px-4">
         <span className="section-label">EXECUTORS / 执行器（{executors.length}）</span>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => reload()}>
@@ -423,7 +485,7 @@ export default function ExecutorsPage() {
 
       {/* 大盘环境条：双指标任一极端时高亮预警，同向共振再叠加醒目提示 */}
       {mkt && (
-        <div className={`flex items-center gap-4 border-b px-4 py-1.5 text-[10px] ${
+        <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 text-[10px] sm:px-4 ${
           (env?.alert || (mkt.fng && (mkt.fng.value <= 20 || mkt.fng.value >= 80)))
             ? "border-warn/40 bg-warn/10" : "border-border bg-card"
         }`}>
@@ -475,145 +537,123 @@ export default function ExecutorsPage() {
             &gt; 还没有执行器。从策略模板创建一个，启动后它将按周期自动产生信号。
           </div>
         ) : (
-          <Table>
-            <TableHeader className="sticky top-0 bg-card">
-              <TableRow className="border-border hover:bg-transparent">
-                <TableHead className="text-[10px]">状态</TableHead>
-                <TableHead className="text-[10px]">名称</TableHead>
-                <TableHead className="text-[10px]">品种</TableHead>
-                <TableHead className="text-[10px]">周期</TableHead>
-                <TableHead className="text-[10px] text-right">风险</TableHead>
-                <TableHead className="text-[10px] text-right">预算</TableHead>
-                <TableHead className="text-[10px] text-right">账面权益</TableHead>
-                <TableHead className="text-[10px]">持仓</TableHead>
-                <TableHead className="text-[10px]">环境</TableHead>
-                <TableHead className="text-[10px]">下次触发</TableHead>
-                <TableHead className="text-[10px] text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {executors.map((ex) => {
-                const st = STATUS_LED[ex.status] ?? STATUS_LED.paused;
-                const pos = ex.state?.position;
-                const unread = ex.latest_signal != null
-                  && ex.latest_signal.id > (seenSignals.get()[ex.id] ?? 0);
-                const latestAction = ex.latest_signal
-                  ? executorActionLabel(ex.latest_signal.action, pos != null)
-                  : null;
-                return (
-                  <TableRow key={ex.id} className="cursor-pointer border-border/60 transition-colors hover:bg-panel"
-                    onClick={() => openDetail(ex)}>
-                    <TableCell className="py-2">
-                      <span className="flex items-center gap-1.5 text-[11px]">
-                        <span className={st.cls} />{st.label}
-                      </span>
-                    </TableCell>
-                    <TableCell className="py-2 text-[11px] font-medium">
-                      {ex.name}
-                      {unread && (
-                        <span className="ml-2 inline-flex items-center gap-1 text-[10px] text-primary"
-                              title={`新信号：${latestAction}`}>
-                          <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
-                          {latestAction}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="py-2 font-mono text-[11px]">{ex.symbol}</TableCell>
-                    <TableCell className="py-2 text-[11px] text-muted-foreground">{ex.timeframe}</TableCell>
-                    <TableCell className="num py-2 text-right text-[11px]">{pct(ex.risk_frac, 1).replace("+", "")}</TableCell>
-                    <TableCell className="num py-2 text-right text-[11px]">
-                      {ex.equity_mode === "account_pct" ? `账户×${Math.round(ex.equity_pct * 100)}%` : num(ex.equity_budget, 0)}
-                    </TableCell>
-                    <TableCell className="num py-2 text-right text-[11px]">
-                      {ex.state?.last_equity != null ? (() => {
-                        const pnlR = ex.state.last_equity! / ex.equity_budget - 1;
-                        return (
-                          <span className={pnlClass(pnlR)}>
-                            {num(ex.state.last_equity, 1)}
-                            <span className="ml-1 text-[10px] opacity-80">{pct(pnlR, 1)}</span>
+          <>
+          <div data-desktop-table="executors" className="hidden md:block">
+            <Table>
+              <TableHeader className="sticky top-0 bg-card">
+                <TableRow className="border-border hover:bg-transparent">
+                  <TableHead className="text-[10px]">状态</TableHead>
+                  <TableHead className="text-[10px]">名称</TableHead>
+                  <TableHead className="text-[10px]">品种</TableHead>
+                  <TableHead className="text-[10px]">周期</TableHead>
+                  <TableHead className="text-[10px] text-right">风险</TableHead>
+                  <TableHead className="text-[10px] text-right">预算</TableHead>
+                  <TableHead className="text-[10px] text-right">账面权益</TableHead>
+                  <TableHead className="text-[10px]">持仓</TableHead>
+                  <TableHead className="text-[10px]">环境</TableHead>
+                  <TableHead className="text-[10px]">下次触发</TableHead>
+                  <TableHead className="text-[10px] text-right">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {executors.map((ex) => {
+                  const st = STATUS_LED[ex.status] ?? STATUS_LED.paused;
+                  const pos = ex.state?.position;
+                  const unread = ex.latest_signal != null
+                    && ex.latest_signal.id > (seenSignals.get()[ex.id] ?? 0);
+                  const latestAction = ex.latest_signal
+                    ? executorActionLabel(ex.latest_signal.action, pos != null)
+                    : null;
+                  return (
+                    <TableRow key={ex.id} className="cursor-pointer border-border/60 transition-colors hover:bg-panel"
+                      onClick={() => openDetail(ex)}>
+                      <TableCell className="py-2">
+                        <span className="flex items-center gap-1.5 text-[11px]"><span className={st.cls} />{st.label}</span>
+                      </TableCell>
+                      <TableCell className="py-2 text-[11px] font-medium">
+                        {ex.name}
+                        {unread && (
+                          <span className="ml-2 inline-flex items-center gap-1 text-[10px] text-primary" title={`新信号：${latestAction}`}>
+                            <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />{latestAction}
                           </span>
-                        );
-                      })() : <span className="text-muted-foreground">—</span>}
-                    </TableCell>
-                    <TableCell className="py-2 text-[11px]">
-                      {pos ? (
-                        <span className={pos.side > 0 ? "text-up" : "text-down"}>
-                          {pos.side > 0 ? "多" : "空"} {num(pos.qty, 4)}
-                        </span>
-                      ) : <span className="text-muted-foreground">空仓</span>}
-                    </TableCell>
-                    <TableCell className="py-2 text-[11px]">
-                      {(() => {
-                        const hint = pos ? envHint(env, pos.side) : null;
-                        return hint
-                          ? <span className={`text-[10px] ${hint.cls}`}>{hint.label}</span>
-                          : <span className="text-muted-foreground">—</span>;
-                      })()}
-                    </TableCell>
-                    <TableCell className="num py-2 text-[11px] text-muted-foreground">
-                      {ex.status === "running" ? ts(nextRun(ex.id)) : "—"}
-                    </TableCell>
-                    <TableCell className="py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-1">
-                        {ex.status !== "stopped" && (
-                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => toggle(ex)}
-                            title={ex.status === "running" ? "暂停" : "启动"}>
-                            {ex.status === "running" ? <Pause size={12} /> : <Play size={12} />}
-                          </Button>
                         )}
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-down"
-                              title={ex.status === "stopped" ? "永久删除" : "停止"}>
-                              {ex.status === "stopped" ? <Trash2 size={12} /> : <Square size={12} />}
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent className="border-border bg-card">
-                            <AlertDialogHeader>
-                              <AlertDialogTitle className="text-sm">
-                                {ex.status === "stopped" ? `永久删除 ${ex.name}？` : `停止执行器 ${ex.name}？`}
-                              </AlertDialogTitle>
-                              <AlertDialogDescription className="text-xs leading-relaxed">
-                                {ex.status === "stopped"
-                                  ? "将永久删除本地配置、信号流水和权益快照，无法恢复。不会在 Gate 平仓或撤单；如有残余持仓或委托，请先在 Gate 处理。"
-                                  : "停止后将摘除调度任务并保留历史记录，之后可永久删除。不会自动平仓或撤销 Gate 委托。"}
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel className="h-8 text-xs">取消</AlertDialogCancel>
-                              <AlertDialogAction className="h-8 bg-destructive text-xs text-destructive-foreground"
-                                onClick={async () => {
-                                  try {
-                                    if (ex.status === "stopped") {
-                                      await api.purgeExecutor(ex.id);
-                                      toast.success("已永久删除");
-                                    } else {
-                                      await api.deleteExecutor(ex.id);
-                                      toast.success("已停止");
-                                    }
-                                    reload();
-                                  } catch (err) {
-                                    toast.error(err instanceof Error ? err.message : String(err));
-                                  }
-                                }}>
-                                {ex.status === "stopped" ? "永久删除" : "确认停止"}
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
+                      </TableCell>
+                      <TableCell className="py-2 font-mono text-[11px]">{ex.symbol}</TableCell>
+                      <TableCell className="py-2 text-[11px] text-muted-foreground">{ex.timeframe}</TableCell>
+                      <TableCell className="num py-2 text-right text-[11px]">{pct(ex.risk_frac, 1).replace("+", "")}</TableCell>
+                      <TableCell className="num py-2 text-right text-[11px]">
+                        {ex.equity_mode === "account_pct" ? `账户×${Math.round(ex.equity_pct * 100)}%` : num(ex.equity_budget, 0)}
+                      </TableCell>
+                      <TableCell className="num py-2 text-right text-[11px]">
+                        {ex.state?.last_equity != null ? (() => {
+                          const pnlR = ex.state.last_equity! / ex.equity_budget - 1;
+                          return <span className={pnlClass(pnlR)}>{num(ex.state.last_equity, 1)}<span className="ml-1 text-[10px] opacity-80">{pct(pnlR, 1)}</span></span>;
+                        })() : <span className="text-muted-foreground">—</span>}
+                      </TableCell>
+                      <TableCell className="py-2 text-[11px]">
+                        {pos ? <span className={pos.side > 0 ? "text-up" : "text-down"}>{pos.side > 0 ? "多" : "空"} {num(pos.qty, 4)}</span>
+                          : <span className="text-muted-foreground">空仓</span>}
+                      </TableCell>
+                      <TableCell className="py-2 text-[11px]">
+                        {(() => {
+                          const hint = pos ? envHint(env, pos.side) : null;
+                          return hint ? <span className={`text-[10px] ${hint.cls}`}>{hint.label}</span> : <span className="text-muted-foreground">—</span>;
+                        })()}
+                      </TableCell>
+                      <TableCell className="num py-2 text-[11px] text-muted-foreground">{ex.status === "running" ? ts(nextRun(ex.id)) : "—"}</TableCell>
+                      <TableCell className="py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                        <ExecutorActions ex={ex} onToggle={toggle} onChanged={() => reload()} />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div data-mobile-list="executors" className="divide-y divide-border md:hidden">
+            {executors.map((ex) => {
+              const st = STATUS_LED[ex.status] ?? STATUS_LED.paused;
+              const pos = ex.state?.position;
+              const unread = ex.latest_signal != null && ex.latest_signal.id > (seenSignals.get()[ex.id] ?? 0);
+              const latestAction = ex.latest_signal ? executorActionLabel(ex.latest_signal.action, pos != null) : null;
+              const pnlR = ex.state?.last_equity != null ? ex.state.last_equity / ex.equity_budget - 1 : null;
+              const hint = pos ? envHint(env, pos.side) : null;
+              return (
+                <div key={ex.id} data-mobile-item className="bg-card">
+                  <button type="button" className="w-full space-y-3 p-3 text-left" onClick={() => openDetail(ex)}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium">{ex.name}</div>
+                        <div className="mt-1 font-mono text-[10px] text-muted-foreground">{ex.symbol} · {ex.timeframe}</div>
                       </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                      <span className="flex shrink-0 items-center gap-1.5 text-[10px]"><span className={st.cls} />{st.label}</span>
+                    </div>
+                    {unread && <div className="flex items-center gap-1 text-[10px] text-primary"><span className="h-1.5 w-1.5 rounded-full bg-primary" />新信号：{latestAction}</div>}
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-3 text-[11px]">
+                      <div><div className="section-label">风险</div><div className="num mt-1">{pct(ex.risk_frac, 1).replace("+", "")}</div></div>
+                      <div><div className="section-label">预算</div><div className="num mt-1">{ex.equity_mode === "account_pct" ? `账户×${Math.round(ex.equity_pct * 100)}%` : num(ex.equity_budget, 0)}</div></div>
+                      <div><div className="section-label">账面权益</div><div className={`num mt-1 ${pnlClass(pnlR)}`}>{ex.state?.last_equity != null ? `${num(ex.state.last_equity, 1)} · ${pct(pnlR, 1)}` : "—"}</div></div>
+                      <div><div className="section-label">持仓</div><div className={`num mt-1 ${pos ? (pos.side > 0 ? "text-up" : "text-down") : "text-muted-foreground"}`}>{pos ? `${pos.side > 0 ? "多" : "空"} ${num(pos.qty, 4)}` : "空仓"}</div></div>
+                      <div><div className="section-label">环境</div><div className={`mt-1 text-[10px] ${hint?.cls ?? "text-muted-foreground"}`}>{hint?.label ?? "—"}</div></div>
+                      <div><div className="section-label">下次触发</div><div className="num mt-1 text-[10px] text-muted-foreground">{ex.status === "running" ? ts(nextRun(ex.id)) : "—"}</div></div>
+                    </div>
+                  </button>
+                  <div className="flex items-center justify-between border-t border-border/60 px-3 py-2">
+                    <span className="text-[10px] text-muted-foreground">点击卡片查看详情</span>
+                    <ExecutorActions ex={ex} mobile onToggle={toggle} onChanged={() => reload()} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          </>
         )}
       </div>
 
       {/* 执行器详情抽屉 */}
       <Sheet open={!!current} onOpenChange={(o) => !o && setCurrent(null)}>
-        <SheetContent className="w-[560px] overflow-y-auto border-l border-border bg-card sm:max-w-[560px]">
+        <SheetContent className="w-full max-w-full overflow-y-auto border-l border-border bg-card pb-[calc(1rem+env(safe-area-inset-bottom))] sm:w-[560px] sm:max-w-[560px]">
           {current && (
             <>
               <SheetHeader>

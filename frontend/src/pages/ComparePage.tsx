@@ -10,6 +10,7 @@ import WalkForwardPanel from "@/components/WalkForwardPanel";
 import CostSensitivityPanel from "@/components/CostSensitivityPanel";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 const COLORS = ["#22d3ee", "#f59e0b", "#a78bfa", "#34d399"];
 const MAX_SELECTED = COLORS.length;
@@ -30,6 +31,7 @@ function normalize(points: EquityPoint[]): EquityPoint[] {
 
 export default function ComparePage() {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [runs, setRuns] = useState<BacktestRunSummary[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [curves, setCurves] = useState<Record<string, EquityPoint[]>>({});
@@ -108,85 +110,68 @@ export default function ComparePage() {
     })
     .filter(Boolean) as EquitySeries[], [selectedRuns, curves, normalized]);
 
+  const chartHeight = isMobile ? 260 : 360;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs tracking-[0.2em] text-muted-foreground">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xs tracking-[0.16em] text-muted-foreground">
           COMPARE / 回测对比（{selected.length}/{MAX_SELECTED}）
         </h2>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline" size="sm"
-            className={normalized ? "border-primary text-primary" : ""}
-            onClick={() => setNormalized((n) => !n)}
-          >
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" size="sm" className={`h-8 px-2.5 text-[11px] ${normalized ? "border-primary text-primary" : ""}`}
+            onClick={() => setNormalized((n) => !n)}>
             {normalized ? "归一化 = 100" : "原始权益"}
           </Button>
-          <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
+          <Button variant="outline" size="sm" className="h-8 px-2.5 text-[11px]" onClick={refresh} disabled={loading}>
             <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> 刷新
           </Button>
         </div>
       </div>
 
-      {/* 参数扫描：批量回测，结果自动进存档列表并选中前 4 组 */}
       <SweepPanel onDone={(ids) => {
         setCurves({});
         refresh().then(() => setSelected(ids.slice(0, MAX_SELECTED)));
       }} />
-
-      {/* 走步验证：参数时间稳定性检验 */}
       <WalkForwardPanel />
-
-      {/* 成本敏感性：费率×滑点网格重跑 */}
       <CostSensitivityPanel />
 
       {/* 叠加权益曲线 */}
-      <div className="rounded-md border border-border bg-card p-3">
+      <div className="rounded-md border border-border bg-card p-2 sm:p-3">
         {series.length ? (
-          <EquityChart series={series} height={360} />
+          <EquityChart series={series} height={chartHeight} />
         ) : (
-          <div className="flex h-[360px] items-center justify-center text-xs text-muted-foreground">
+          <div className="flex h-[260px] items-center justify-center px-4 text-center text-xs leading-relaxed text-muted-foreground sm:h-[360px]">
             {runs.length ? "在下方列表勾选要对比的回测（最多 4 条）" : "暂无回测存档——先到回测工作台跑一次"}
           </div>
         )}
         {series.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {series.map((s) => (
-              <span key={s.name} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className="inline-block h-[2px] w-4" style={{ background: s.color }} />
-                {s.name}
+              <span key={s.name} className="flex min-w-0 items-center gap-1.5 break-all text-[10px] text-muted-foreground">
+                <span className="inline-block h-[2px] w-4 shrink-0" style={{ background: s.color }} />{s.name}
               </span>
             ))}
           </div>
         )}
       </div>
 
-      {/* 指标对比表 */}
+      {/* 指标对比：桌面表格 / 手机完整指标卡。 */}
       {selectedRuns.length > 0 && (
-        <div className="rounded-md border border-border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>回测</TableHead>
-                <TableHead className="text-right">总收益</TableHead>
-                <TableHead className="text-right">年化</TableHead>
-                <TableHead className="text-right">夏普</TableHead>
-                <TableHead className="text-right">最大回撤</TableHead>
-                <TableHead className="text-right">卡玛</TableHead>
-                <TableHead className="text-right">笔数</TableHead>
-                <TableHead className="text-right">盈亏比</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {selectedRuns.map((r, i) => {
-                const m = r.metrics;
-                return (
-                  <TableRow key={r.job_id}>
-                    <TableCell className="text-xs">
-                      <span className="mr-2 inline-block h-2 w-2 rounded-full"
-                            style={{ background: COLORS[i % COLORS.length] }} />
-                      {runLabel(r)}
-                    </TableCell>
+        <>
+          <div data-desktop-table="compare-metrics" className="hidden rounded-md border border-border bg-card md:block">
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>回测</TableHead><TableHead className="text-right">总收益</TableHead>
+                <TableHead className="text-right">年化</TableHead><TableHead className="text-right">夏普</TableHead>
+                <TableHead className="text-right">最大回撤</TableHead><TableHead className="text-right">卡玛</TableHead>
+                <TableHead className="text-right">笔数</TableHead><TableHead className="text-right">盈亏比</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {selectedRuns.map((r, i) => {
+                  const m = r.metrics;
+                  return <TableRow key={r.job_id}>
+                    <TableCell className="text-xs"><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{runLabel(r)}</TableCell>
                     <TableCell className={`num text-right ${pnlClass(m?.total_return)}`}>{pct(m?.total_return)}</TableCell>
                     <TableCell className={`num text-right ${pnlClass(m?.annualized)}`}>{pct(m?.annualized)}</TableCell>
                     <TableCell className="num text-right">{num(m?.sharpe)}</TableCell>
@@ -194,86 +179,95 @@ export default function ComparePage() {
                     <TableCell className="num text-right">{num(m?.calmar)}</TableCell>
                     <TableCell className="num text-right">{m?.trades ?? "—"}</TableCell>
                     <TableCell className="num text-right">{num(m?.profit_factor)}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
+                  </TableRow>;
+                })}
+              </TableBody>
+            </Table>
+          </div>
+          <div data-mobile-list="compare-metrics" className="divide-y divide-border rounded-md border border-border bg-card md:hidden">
+            {selectedRuns.map((r, i) => {
+              const m = r.metrics;
+              return <div key={r.job_id} className="p-3">
+                <div className="flex items-center gap-2 text-[11px] font-medium"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{runLabel(r)}</div>
+                <div className="mt-3 grid grid-cols-2 gap-3 text-[11px]">
+                  <div><div className="section-label">总收益</div><div className={`num mt-1 ${pnlClass(m?.total_return)}`}>{pct(m?.total_return)}</div></div>
+                  <div><div className="section-label">年化</div><div className={`num mt-1 ${pnlClass(m?.annualized)}`}>{pct(m?.annualized)}</div></div>
+                  <div><div className="section-label">夏普</div><div className="num mt-1">{num(m?.sharpe)}</div></div>
+                  <div><div className="section-label">最大回撤</div><div className="num mt-1 text-down">{pct(m?.max_drawdown)}</div></div>
+                  <div><div className="section-label">卡玛</div><div className="num mt-1">{num(m?.calmar)}</div></div>
+                  <div><div className="section-label">笔数 / 盈亏比</div><div className="num mt-1">{m?.trades ?? "—"} / {num(m?.profit_factor)}</div></div>
+                </div>
+              </div>;
+            })}
+          </div>
+        </>
       )}
 
       {/* 存档列表 */}
-      <div className="rounded-md border border-border bg-card">
+      <div data-desktop-table="compare" className="hidden rounded-md border border-border bg-card md:block">
         <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-8" />
-              <TableHead>时间 (UTC)</TableHead>
-              <TableHead>策略</TableHead>
-              <TableHead>品种</TableHead>
-              <TableHead>周期</TableHead>
-              <TableHead className="text-right">风险</TableHead>
-              <TableHead className="text-right">VT</TableHead>
-              <TableHead>参数</TableHead>
-              <TableHead className="text-right">总收益</TableHead>
-              <TableHead className="text-right">夏普</TableHead>
-              <TableHead className="w-10" />
-            </TableRow>
-          </TableHeader>
+          <TableHeader><TableRow>
+            <TableHead className="w-8" /><TableHead>时间 (UTC)</TableHead><TableHead>策略</TableHead>
+            <TableHead>品种</TableHead><TableHead>周期</TableHead><TableHead className="text-right">风险</TableHead>
+            <TableHead className="text-right">VT</TableHead><TableHead>参数</TableHead>
+            <TableHead className="text-right">总收益</TableHead><TableHead className="text-right">夏普</TableHead><TableHead className="w-10" />
+          </TableRow></TableHeader>
           <TableBody>
             {runs.map((r) => {
               const on = selected.includes(r.job_id);
               const color = on ? COLORS[selected.indexOf(r.job_id) % COLORS.length] : "transparent";
-              return (
-                <TableRow key={r.job_id} className="cursor-pointer" onClick={() => toggle(r.job_id)}>
-                  <TableCell>
-                    <span className="inline-block h-3 w-3 rounded-sm border border-muted-foreground"
-                          style={{ background: color }} />
-                  </TableCell>
-                  <TableCell className="num text-xs">{ts(r.created_at)}</TableCell>
-                  <TableCell className="text-xs">{r.strategy}</TableCell>
-                  <TableCell className="text-xs">{r.symbols.join("+")}</TableCell>
-                  <TableCell className="text-xs">{r.timeframe}</TableCell>
-                  <TableCell className="num text-right text-xs">{(r.risk_frac * 100).toFixed(0)}%</TableCell>
-                  <TableCell className="num text-right text-xs">{num(r.vol_target, 2)}</TableCell>
-                  <TableCell className="max-w-[220px] truncate text-xs text-muted-foreground">
-                    {Object.entries(r.params).map(([k, v]) => `${k}=${v}`).join(" ") || "默认"}
-                  </TableCell>
-                  <TableCell className={`num text-right text-xs ${pnlClass(r.metrics?.total_return)}`}>
-                    {pct(r.metrics?.total_return)}
-                  </TableCell>
-                  <TableCell className="num text-right text-xs">{num(r.metrics?.sharpe)}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <button
-                        className="text-muted-foreground hover:text-primary"
-                        onClick={(e) => { e.stopPropagation(); navigate(`/backtest?job=${r.job_id}`); }}
-                        title="在工作台查看详情"
-                      >
-                        <Eye size={13} />
-                      </button>
-                      <button
-                        className="text-muted-foreground hover:text-down"
-                        onClick={(e) => { e.stopPropagation(); remove(r.job_id); }}
-                        title="删除存档"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
+              return <TableRow key={r.job_id} className="cursor-pointer" onClick={() => toggle(r.job_id)}>
+                <TableCell><span className="inline-block h-3 w-3 rounded-sm border border-muted-foreground" style={{ background: color }} /></TableCell>
+                <TableCell className="num text-xs">{ts(r.created_at)}</TableCell><TableCell className="text-xs">{r.strategy}</TableCell>
+                <TableCell className="text-xs">{r.symbols.join("+")}</TableCell><TableCell className="text-xs">{r.timeframe}</TableCell>
+                <TableCell className="num text-right text-xs">{(r.risk_frac * 100).toFixed(0)}%</TableCell>
+                <TableCell className="num text-right text-xs">{num(r.vol_target, 2)}</TableCell>
+                <TableCell className="max-w-[220px] truncate text-xs text-muted-foreground">{Object.entries(r.params).map(([k, v]) => `${k}=${v}`).join(" ") || "默认"}</TableCell>
+                <TableCell className={`num text-right text-xs ${pnlClass(r.metrics?.total_return)}`}>{pct(r.metrics?.total_return)}</TableCell>
+                <TableCell className="num text-right text-xs">{num(r.metrics?.sharpe)}</TableCell>
+                <TableCell><div className="flex items-center gap-2">
+                  <button className="text-muted-foreground hover:text-primary" onClick={(e) => { e.stopPropagation(); navigate(`/backtest?job=${r.job_id}`); }} title="在工作台查看详情"><Eye size={13} /></button>
+                  <button className="text-muted-foreground hover:text-down" onClick={(e) => { e.stopPropagation(); remove(r.job_id); }} title="删除存档"><Trash2 size={13} /></button>
+                </div></TableCell>
+              </TableRow>;
             })}
             {!runs.length && (
-              <TableRow>
-                <TableCell colSpan={11} className="py-8 text-center text-xs text-muted-foreground">
-                  暂无回测存档
-                </TableCell>
-              </TableRow>
+              <TableRow><TableCell colSpan={11} className="py-8 text-center text-xs text-muted-foreground">暂无回测存档</TableCell></TableRow>
             )}
           </TableBody>
         </Table>
       </div>
+
+      <div data-mobile-list="compare" className="divide-y divide-border rounded-md border border-border bg-card md:hidden">
+        {runs.map((r) => {
+          const on = selected.includes(r.job_id);
+          const color = on ? COLORS[selected.indexOf(r.job_id) % COLORS.length] : "transparent";
+          return <div key={r.job_id} data-mobile-item className="p-3">
+            <button type="button" aria-pressed={on} className="w-full text-left" onClick={() => toggle(r.job_id)}>
+              <div className="flex items-start gap-2">
+                <span className="mt-1 inline-block h-3.5 w-3.5 shrink-0 rounded-sm border border-muted-foreground" style={{ background: color }} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-medium">{r.strategy}</div>
+                  <div className="mt-1 break-words font-mono text-[10px] text-muted-foreground">{r.symbols.join("+")} · {r.timeframe}</div>
+                  <div className="num mt-1 text-[10px] text-muted-foreground">{ts(r.created_at)} UTC</div>
+                </div>
+                <span className="text-[10px] text-primary">{on ? "已选" : "选择"}</span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3 text-[11px]">
+                <div><div className="section-label">风险 / VT</div><div className="num mt-1">{(r.risk_frac * 100).toFixed(0)}% / {num(r.vol_target, 2)}</div></div>
+                <div><div className="section-label">夏普</div><div className="num mt-1">{num(r.metrics?.sharpe)}</div></div>
+                <div className="col-span-2"><div className="section-label">参数</div><div className="mt-1 break-words font-mono text-[10px] text-muted-foreground">{Object.entries(r.params).map(([k, v]) => `${k}=${v}`).join(" ") || "默认"}</div></div>
+                <div><div className="section-label">总收益</div><div className={`num mt-1 ${pnlClass(r.metrics?.total_return)}`}>{pct(r.metrics?.total_return)}</div></div>
+              </div>
+            </button>
+            <div className="mt-3 flex gap-2 border-t border-border/60 pt-2">
+              <Button type="button" variant="outline" size="sm" className="h-8 flex-1 text-[11px]" onClick={() => navigate(`/backtest?job=${r.job_id}`)}><Eye size={13} />查看详情</Button>
+              <Button type="button" variant="outline" size="sm" className="h-8 flex-1 text-[11px] text-down" onClick={() => remove(r.job_id)}><Trash2 size={13} />删除存档</Button>
+            </div>
+          </div>;
+        })}
+      </div>
+      {!runs.length && <div className="rounded-md border border-border bg-card py-8 text-center text-xs text-muted-foreground md:hidden">暂无回测存档</div>}
     </div>
   );
 }

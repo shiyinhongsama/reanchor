@@ -109,7 +109,7 @@ export default function CostSensitivityPanel() {
 
       {open && (
         <div className="space-y-3 border-t border-border px-3 py-3">
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div>
               <Label className="text-[10px] text-muted-foreground">策略模板</Label>
               <Select value={form.strategy} onValueChange={(v) => setForm({ ...form, strategy: v })}>
