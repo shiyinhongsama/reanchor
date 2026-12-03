@@ -27,7 +27,8 @@ RUN = {
 }
 EXECUTOR = {
     "id": "ex-1", "name": "BTC 趋势执行器", "strategy_name": "ema_trend_v1",
-    "symbol": "BTCUSDT", "timeframe": "4h", "params": {"k": 3},
+    "symbol": "BTCUSDT", "timeframe": "4h",
+    "params": {"ema_n": 20, "slope_k": 5, "ma_type": "ema"},
     "equity_budget": 10000, "equity_mode": "fixed", "equity_pct": 1,
     "risk_frac": 0.05, "vol_target": 0.25, "max_leverage": 3,
     "status": "running",
@@ -90,7 +91,14 @@ def response_for(path):
     if path == "/api/v1/executors/ex-1/equity":
         return {"points": []}
     if path == "/api/v1/executors/ex-1/bars":
-        return {"bars": []}
+        return {"bars": [
+            {"t": "2026-11-30T00:00:00", "o": 94_000, "h": 95_500, "l": 93_500, "c": 95_000,
+             "ma": 94_500, "ma_offset": 94_200},
+            {"t": "2026-11-30T04:00:00", "o": 95_000, "h": 96_000, "l": 94_700, "c": 95_500,
+             "ma": 94_900, "ma_offset": 94_500},
+            {"t": "2026-12-01T00:00:00", "o": 95_500, "h": 96_200, "l": 94_900, "c": 95_800,
+             "ma": 95_300, "ma_offset": 94_900},
+        ]}
     if path == "/api/v1/backtests":
         return [RUN]
     if path == "/api/v1/backtests/job-1/result":
@@ -199,6 +207,8 @@ async def main():
                 sheet = page.locator('[data-slot="sheet-content"]')
                 await sheet.wait_for(state="visible")
                 await page.wait_for_timeout(500)
+                assert await sheet.get_by_text("EMA20", exact=True).is_visible(), "缺少当前均线图例"
+                assert await sheet.get_by_text("EMA20 · 5 根前", exact=True).is_visible(), "缺少偏移均线图例"
                 box = await sheet.bounding_box()
                 assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390, f"执行器详情抽屉超出手机视口：{box}"
                 await page.screenshot(path=str(ROOT / "tests" / "responsive-executor-sheet-mobile.png"), full_page=True)
@@ -225,6 +235,13 @@ async def main():
             try:
                 assert await page.locator('[data-desktop-table="executors"]').is_visible(), "桌面表格被意外隐藏"
                 assert not await page.locator('[data-mobile-list="executors"]').is_visible(), "桌面端重复显示手机卡片"
+                await page.locator('[data-desktop-table="executors"] tbody tr').first.click()
+                desktop_sheet = page.locator('[data-slot="sheet-content"]')
+                await desktop_sheet.wait_for(state="visible")
+                await page.wait_for_timeout(500)
+                assert await desktop_sheet.get_by_text("EMA20", exact=True).is_visible()
+                assert await desktop_sheet.get_by_text("EMA20 · 5 根前", exact=True).is_visible()
+                await page.screenshot(path=str(ROOT / "tests" / "responsive-executor-sheet-desktop.png"), full_page=True)
             except Exception as exc:
                 failures.append(f"desktop: {exc}")
             await page.close()
