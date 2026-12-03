@@ -3,11 +3,11 @@ import { toast } from "sonner";
 import { Check, Pause, Play, Plus, RefreshCw, Square, Trash2, X } from "lucide-react";
 import {
   api, seenSignals, TIMEFRAMES,
-  type Executor, type ExecutorSignal, type MarketEnv, type MarketOverview, type SchedulerJob, type SignalExplain, type SignalLog, type StrategyInfo,
+  type Executor, type ExecutorBar, type ExecutorSignal, type MarketEnv, type MarketOverview, type SchedulerJob, type SignalExplain, type SignalLog, type StrategyInfo,
 } from "@/lib/api";
 import { num, pct, pnlClass, px, ts } from "@/lib/format";
 import EquityChart from "@/components/EquityChart";
-import CandleChart, { type Candle, type TradeMarker } from "@/components/CandleChart";
+import CandleChart, { type TradeMarker } from "@/components/CandleChart";
 import Metric from "@/components/Metric";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ACTION_LABEL, executorActionLabel } from "@/lib/executorDisplay";
+import { executorChartOverlays } from "@/lib/executorChart";
 
 const STATUS_LED: Record<string, { cls: string; label: string }> = {
   running: { cls: "led-live", label: "运行中" },
@@ -325,7 +326,7 @@ export default function ExecutorsPage() {
   const [signal, setSignal] = useState<ExecutorSignal | null>(null);
   const [logs, setLogs] = useState<SignalLog[]>([]);
   const [equityPts, setEquityPts] = useState<{ t: string; equity: number; cash: number; unrealized: number }[]>([]);
-  const [bars, setBars] = useState<Candle[]>([]);
+  const [bars, setBars] = useState<ExecutorBar[]>([]);
   const [barsLoading, setBarsLoading] = useState(false);
   const [signalBusy, setSignalBusy] = useState(false);
   const [expandedLog, setExpandedLog] = useState<number | null>(null);
@@ -445,6 +446,7 @@ export default function ExecutorsPage() {
     }
     return out;
   })();
+  const overlays = current ? executorChartOverlays(current, bars) : [];
 
   const toggle = async (ex: Executor) => {
     const next = ex.status === "running" ? "paused" : "running";
@@ -743,17 +745,23 @@ export default function ExecutorsPage() {
                   )}
                 </div>
 
-                {/* K 线 + 信号标记：开平仓/重锚位置对照 */}
+                {/* K 线 + 均线 + 信号标记：斜率与开平仓/重锚位置对照 */}
                 <div>
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <span className="section-label">K 线 · {current.symbol} {current.timeframe}</span>
-                    <span className="text-[10px] text-muted-foreground">
-                      ▲开多 ▼开空 ●平 ■重锚
-                    </span>
+                    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+                      {overlays.map((line) => (
+                        <span key={line.name} className="inline-flex items-center gap-1.5">
+                          <span className="inline-block h-0.5 w-3" style={{ backgroundColor: line.color }} />
+                          <span>{line.name}</span>
+                        </span>
+                      ))}
+                      <span>▲开多 ▼开空 ●平 ■重锚</span>
+                    </div>
                   </div>
                   {bars.length > 0 ? (
                     <div className="border border-border p-1">
-                      <CandleChart candles={bars} markers={markers} height={230} />
+                      <CandleChart candles={bars} markers={markers} overlays={overlays} height={230} />
                     </div>
                   ) : (
                     <div className="flex h-20 items-center justify-center border border-dashed border-border text-[11px] text-muted-foreground">

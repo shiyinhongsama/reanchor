@@ -4,6 +4,7 @@ import {
   ColorType,
   createChart,
   createSeriesMarkers,
+  LineSeries,
   type UTCTimestamp,
 } from "lightweight-charts";
 
@@ -17,11 +18,21 @@ export interface TradeMarker {
   text: string;
 }
 
-/** K 线图：蜡烛 + 开平仓标记（lightweight-charts v5，终端暗色）。 */
-export default function CandleChart({ candles, markers, height = 420 }:
-  { candles: Candle[]; markers: TradeMarker[]; height?: number }) {
+export interface ChartOverlay {
+  name: string;
+  color: string;
+  points: { t: string; v: number }[];
+}
+
+/** K 线图：蜡烛 + 可选指标叠线 + 开平仓标记（lightweight-charts v5，终端暗色）。 */
+export default function CandleChart({ candles, markers, overlays = [], height = 420 }:
+  { candles: Candle[]; markers: TradeMarker[]; overlays?: ChartOverlay[]; height?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const key = `${candles.length}:${candles[0]?.t ?? ""}:${candles.at(-1)?.t ?? ""}:${markers.length}`;
+  const overlayKey = overlays.map((line) =>
+    `${line.name}:${line.color}:${line.points.length}:${line.points.at(-1)?.t ?? ""}:${line.points.at(-1)?.v ?? ""}`
+  ).join("|");
+  const chartKey = `${key}:${overlayKey}`;
 
   useEffect(() => {
     const el = ref.current;
@@ -57,6 +68,16 @@ export default function CandleChart({ candles, markers, height = 420 }:
       time: toTs(c.t), open: c.o, high: c.h, low: c.l, close: c.c,
     })));
 
+    for (const overlay of overlays) {
+      const line = chart.addSeries(LineSeries, {
+        color: overlay.color,
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      line.setData(overlay.points.map((point) => ({ time: toTs(point.t), value: point.v })));
+    }
+
     createSeriesMarkers(series, markers.map((m) => {
       if (m.phase === "trail") {
         // 重锚止损：小方块，顺持仓方向挂边
@@ -88,7 +109,7 @@ export default function CandleChart({ candles, markers, height = 420 }:
     chart.timeScale().fitContent();
     return () => chart.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [chartKey]);
 
   return <div ref={ref} style={{ height }} className="w-full" />;
 }

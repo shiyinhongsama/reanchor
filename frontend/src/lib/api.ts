@@ -237,6 +237,16 @@ export interface Trade {
   equity_after: number;
 }
 
+export interface ExecutorBar {
+  t: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  ma?: number | null;
+  ma_offset?: number | null;
+}
+
 export interface Executor {
   id: string;
   name: string;
@@ -488,8 +498,7 @@ export const api = {
   executorSignals: (id: string, limit = 100) =>
     req<{ signals: SignalLog[] }>(`/executors/${id}/signals?limit=${limit}`),
   executorBars: (id: string, limit = 300) =>
-    req<{ bars: { t: string; o: number; h: number; l: number; c: number }[] }>(
-      `/executors/${id}/bars?limit=${limit}`),
+    req<{ bars: ExecutorBar[] }>(`/executors/${id}/bars?limit=${limit}`),
 
   marketOverview: () => req<MarketOverview>("/market/overview"),
   marketEnv: (hours = 24) => req<MarketEnv>(`/market/env?hours=${hours}`),
