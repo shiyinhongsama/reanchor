@@ -22,8 +22,8 @@ from ..schemas import ExecutorCreate, ExecutorSignal, ExecutorUpdate
 from . import bars_service
 from .backtest_runner import STRATEGIES
 
-# 信号计算需要的预热 bar 数（覆盖 EMA200 + slope_k + ATR + 波动率回看）
-_WARMUP_BARS = 300
+# 信号与图表共用的预热 bar 数（覆盖 EMA200 + slope_k + ATR + 波动率回看）
+WARMUP_BARS = 300
 
 
 def effective_params(strat_cls, overrides: dict) -> dict:
@@ -202,7 +202,7 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     fetch_tf, bpy = TIMEFRAMES[m.timeframe]
     tf_ms = timeframe_ms(fetch_tf)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    since_ms = now_ms - _WARMUP_BARS * tf_ms
+    since_ms = now_ms - WARMUP_BARS * tf_ms
 
     from . import settings_service as ss
     cfg = await ss.exchange_config(SessionLocal)   # 运行时凭证（DB 优先），与 live_runner 一致

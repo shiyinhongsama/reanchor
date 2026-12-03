@@ -46,7 +46,9 @@ async def _seed() -> str:
         await conn.run_sync(Base.metadata.create_all)
     async with Session() as s:
         m = await svc.create_executor(s, ExecutorCreate(
-            name="bars-test", symbol="BTCUSDT", timeframe="1d"))
+            name="bars-test", symbol="BTCUSDT", timeframe="1d",
+            strategy="ema_trend_v1",
+            params={"ema_n": 5, "slope_k": 2, "ma_type": "sma"}))
         return m.id
 
 
@@ -69,9 +71,24 @@ def main():
     bars = r.json()["bars"]
     assert len(bars) == 9, f"进行中的 bar 应被丢弃，实际 {len(bars)} 根"
     first, last = bars[0], bars[-1]
-    assert set(first) == {"t", "o", "h", "l", "c"}
+    assert set(first) == {"t", "o", "h", "l", "c", "ma", "ma_offset"}
     assert last["h"] >= last["c"] >= last["l"]
     assert pd.Timestamp(last["t"]) < pd.Timestamp.now("UTC").normalize()
+
+    closed = pd.Series(np.linspace(100, 110, 10)[:-1])
+    expected_ma = closed.rolling(5).mean()
+    expected_offset = expected_ma.shift(2)
+    for i, bar in enumerate(bars):
+        for key, series in (("ma", expected_ma), ("ma_offset", expected_offset)):
+            if pd.isna(series.iloc[i]):
+                assert bar[key] is None
+            else:
+                assert np.isclose(bar[key], series.iloc[i]), (i, key, bar[key])
+
+    limited = client.get(f"/api/v1/executors/{ex_id}/bars?limit=5")
+    assert limited.status_code == 200
+    assert len(limited.json()["bars"]) == 5
+    assert limited.json()["bars"][-1]["t"] == last["t"]
 
     # 执行器不存在
     assert client.get("/api/v1/executors/nonexistent/bars").status_code == 404

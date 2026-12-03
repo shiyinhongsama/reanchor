@@ -106,7 +106,7 @@ async def executor_bars(executor_id: str, limit: int = Query(300, le=1000),
 
     tf_ms = timeframe_ms(m.timeframe)
     now_ms = int(pd.Timestamp.now("UTC").timestamp() * 1000)
-    since_ms = now_ms - (limit + 5) * tf_ms      # 多取几根覆盖丢弃与缺口
+    since_ms = now_ms - (limit + svc.WARMUP_BARS + 5) * tf_ms  # 预热 + 覆盖丢弃与缺口
     settings = get_settings()
     adapter = CcxtGateAdapter(settings.gate_api_key, settings.gate_api_secret,
                               settings.gate_sandbox)
@@ -123,11 +123,21 @@ async def executor_bars(executor_id: str, limit: int = Query(300, le=1000),
     last_open_ms = int(bars["open_time"].iloc[-1].timestamp() * 1000)
     if last_open_ms + tf_ms > now_ms:
         bars = bars.iloc[:-1]
-    bars = bars.tail(limit)
+
+    strat_cls = svc.STRATEGIES[m.strategy_name]
+    params = svc.effective_params(strat_cls, m.params)
+    prepared = strat_cls().prepare(bars, params)
+    prepared["ma_offset"] = prepared["ema"].shift(int(params["slope_k"]))
+    bars = prepared.tail(limit)
+
+    def optional_number(value):
+        return None if pd.isna(value) else round(float(value), 8)
+
     out = [{
         "t": r.open_time.isoformat(),
         "o": round(float(r.open), 8), "h": round(float(r.high), 8),
         "l": round(float(r.low), 8), "c": round(float(r.close), 8),
+        "ma": optional_number(r.ema), "ma_offset": optional_number(r.ma_offset),
     } for r in bars.itertuples()]
     return {"bars": out}
 
