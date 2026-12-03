@@ -16,9 +16,10 @@ data/*.parquet
 node_modules/
 frontend/dist/
 
-# ---- 系统 ----
+# ---- 系统 / 本地工作区 ----
 .DS_Store
 Thumbs.db
+.worktrees/
 
 # 验证截图（本地留存，不入库）
 shot_*.png
