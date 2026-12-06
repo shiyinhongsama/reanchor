@@ -330,6 +330,49 @@ export interface SignalLog {
   created_at: string | null;
 }
 
+export interface ExecutorTrade {
+  id: string;
+  executor_id: string;
+  symbol: string;
+  side: number;
+  qty: number;
+  status: "open" | "closed";
+  dry_run: boolean;
+  backfilled: boolean;
+  entry_time: string;
+  entry_bar_time: string | null;
+  entry_px: number;
+  entry_fee: number;
+  entry_order_id: string | null;
+  exit_time: string | null;
+  exit_bar_time: string | null;
+  exit_px: number | null;
+  exit_fee: number | null;
+  exit_order_id: string | null;
+  close_reason: string | null;
+  gross_pnl: number | null;
+  net_pnl: number | null;
+}
+
+export interface ExecutorTradeStats {
+  open_count: number;
+  closed_count: number;
+  win_count: number;
+  loss_count: number;
+  win_rate: number | null;
+  profit_factor: number | null;
+  realized_pnl: number;
+  total_fees: number;
+  avg_pnl: number | null;
+  avg_win: number | null;
+  avg_loss: number | null;
+  avg_holding_hours: number | null;
+  long_count: number;
+  short_count: number;
+  long_pnl: number;
+  short_pnl: number;
+}
+
 export interface LiveStatus {
   enabled: boolean;
   running_executors: number;
@@ -497,6 +540,9 @@ export const api = {
       `/executors/${id}/equity?limit=${limit}`),
   executorSignals: (id: string, limit = 100) =>
     req<{ signals: SignalLog[] }>(`/executors/${id}/signals?limit=${limit}`),
+  executorTrades: (id: string, limit = 100) =>
+    req<{ trades: ExecutorTrade[]; stats: ExecutorTradeStats }>(
+      `/executors/${id}/trades?limit=${limit}`),
   executorBars: (id: string, limit = 300) =>
     req<{ bars: ExecutorBar[] }>(`/executors/${id}/bars?limit=${limit}`),
 

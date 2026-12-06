@@ -8,6 +8,7 @@ import {
 import { num, pct, pnlClass, px, ts } from "@/lib/format";
 import EquityChart from "@/components/EquityChart";
 import CandleChart, { type TradeMarker } from "@/components/CandleChart";
+import ExecutorTradeTabs from "@/components/ExecutorTradeTabs";
 import Metric from "@/components/Metric";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -110,7 +111,7 @@ function CreateExecutorDialog({ strategies, onCreated }: { strategies: StrategyI
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     name: "", strategy: "ema_pullback_v1", symbol: "BTCUSDT", timeframe: "1d",
-    equity_budget: 1000, risk_pct: 5, vol_target: 0.25, max_leverage: 3,
+    equity_budget: 1000, risk_pct: 5, vol_target: 1.25, max_leverage: 3,
     equity_mode: "fixed" as "fixed" | "account_pct", equity_pct: 100,
   });
   const [params, setParams] = useState<Record<string, number | string>>({});
@@ -288,7 +289,7 @@ function ExecutorActions({ ex, mobile = false, onToggle, onChanged }: {
             </AlertDialogTitle>
             <AlertDialogDescription className="text-xs leading-relaxed">
               {ex.status === "stopped"
-                ? "将永久删除本地配置、信号流水和权益快照，无法恢复。不会在 Gate 平仓或撤单；如有残余持仓或委托，请先在 Gate 处理。"
+                ? "将永久删除本地配置、信号流水、成交记录和权益快照，无法恢复。不会在 Gate 平仓或撤单；如有残余持仓或委托，请先在 Gate 处理。"
                 : "停止后将摘除调度任务并保留历史记录，之后可永久删除。不会自动平仓或撤销 Gate 委托。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -769,6 +770,8 @@ export default function ExecutorsPage() {
                     </div>
                   )}
                 </div>
+
+                <ExecutorTradeTabs executorId={current.id} />
 
                 <div>
                   <div className="section-label mb-2">信号流水</div>

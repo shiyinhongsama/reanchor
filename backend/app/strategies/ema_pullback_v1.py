@@ -1,12 +1,13 @@
 """EMA 回调版策略 v1 —— 研究验证通过的首个内置策略。
 
-入场（多）：前收 > EMA20；当根最低 ≤ EMA20（回踩）；当根收 > EMA20（收回）；斜率 > 0
+入场（多）：前收 > EMA15；当根最低 ≤ EMA15（回踩）；当根收 > EMA15（收回）；斜率 > 0
 入场（空）：镜像
-出场：    斜率翻转（EMA20[t] - EMA20[t-8] 变号）
+出场：    斜率翻转（EMA15[t] - EMA15[t-8] 变号）
 止损：    3×ATR14 重锚（domain.sizing.ReanchorStop，由引擎执行；
           reanchor_min_bars=1 为研究 v1 每根重锚，>=2 为 v2 同向满 N 根才重锚）
 
-参数：ema_n=20, slope_k=8, atr_n=14, atr_mult=3.0, reanchor_min_bars=1
+新执行器默认参数：ema_n=15, slope_k=8, atr_n=14, atr_mult=3.0, reanchor_min_bars=1。
+研究基线仍通过显式参数 EMA20／K8 复现，不受执行器默认值调整影响。
 """
 from __future__ import annotations
 
@@ -18,13 +19,13 @@ from .ma import MA_TYPES, ma_series
 
 
 class EmaPullbackV1:
-    """EMA 回调版 v1：回踩 EMA20 收回入场（顺斜率方向），斜率翻转出场，3×ATR 重锚止损。"""
+    """EMA 回调版 v1：回踩 EMA 收回入场（顺斜率方向），斜率翻转出场，3×ATR 重锚止损。"""
 
     name = "ema_pullback_v1"
 
     # 参数声明：执行器创建时按此校验（类型/范围），未传参数用 default
     params_schema = {
-        "ema_n":    {"type": "int",   "default": 20,  "min": 5,   "max": 200},
+        "ema_n":    {"type": "int",   "default": 15,  "min": 5,   "max": 200},
         "slope_k":  {"type": "int",   "default": 8,   "min": 2,   "max": 50},
         "atr_n":    {"type": "int",   "default": 14,  "min": 5,   "max": 50},
         "atr_mult": {"type": "float", "default": 3.0, "min": 1.0, "max": 8.0},
@@ -35,7 +36,7 @@ class EmaPullbackV1:
     }
 
     def prepare(self, bars: pd.DataFrame, params: StrategyParams) -> pd.DataFrame:
-        ema_n = params.get("ema_n", 20)
+        ema_n = params.get("ema_n", 15)
         slope_k = params.get("slope_k", 8)
         atr_n = params.get("atr_n", 14)
         d = bars.copy()

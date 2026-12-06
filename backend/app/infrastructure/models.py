@@ -62,6 +62,37 @@ class EquitySnapshotModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class ExecutionTradeModel(Base):
+    """执行器成交流水：一行一笔 round-trip，开仓建立、平仓补齐。
+
+    真实单保存订单 ID 与实际成交价；backfilled=True 表示上线前已有持仓的
+    本地接续记录，开仓订单 ID 不可考，不从旧信号日志伪造历史成交。
+    """
+    __tablename__ = "execution_trades"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    executor_id: Mapped[str] = mapped_column(String(32), index=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    side: Mapped[int] = mapped_column(Integer)              # 1 多 / -1 空
+    qty: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(8), default="open", index=True)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=True)
+    backfilled: Mapped[bool] = mapped_column(Boolean, default=False)
+    entry_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    entry_bar_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    entry_px: Mapped[float] = mapped_column(Float)
+    entry_fee: Mapped[float] = mapped_column(Float, default=0.0)
+    entry_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    exit_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    exit_bar_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    exit_px: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_fee: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    close_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    gross_pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
 class BacktestRunModel(Base):
     """回测运行存档：任务结束后落库，供对比页跨会话查询与叠加对比。
 

@@ -13,6 +13,7 @@ import app.infrastructure.exchange.ccxt_gate as gate_mod
 from app.infrastructure.models import Base, EquitySnapshotModel
 from app.schemas import ExecutorCreate, ExecutorSignal
 from app.services import executor_service as svc
+from app.services import execution_trade_service as trade_svc
 from app.services import live_runner as lr
 from sqlalchemy import select
 
@@ -88,6 +89,11 @@ async def _tick_state_machine():
             assert abs(m.state["last_equity"] - 999.97) < 0.01
             snaps = await svc.list_equity(s, eid)
             assert len(snaps) == 1 and abs(snaps[0]["equity"] - 999.97375) < 1e-3
+            ledger = await trade_svc.list_trades(s, eid)
+            assert ledger["stats"]["open_count"] == 1
+            assert ledger["trades"][0]["status"] == "open"
+            assert ledger["trades"][0]["entry_px"] == 105.0
+            assert ledger["trades"][0]["dry_run"] is True
         assert ("order", "BTCUSDT", "long", 0.5, True) in FakeAdapter.calls
 
         # 2) 持仓 + 斜率同向 → 重锚止损（105 - 3×2 = 99，等于初始 → hold；抬高 close 再试）
@@ -114,6 +120,11 @@ async def _tick_state_machine():
             assert abs(m.state["last_equity"] - 999.95) < 0.01
             snaps = await svc.list_equity(s, eid)
             assert len(snaps) == 3 and abs(snaps[-1]["unrealized"]) < 1e-3
+            ledger = await trade_svc.list_trades(s, eid)
+            assert ledger["stats"]["open_count"] == 0
+            assert ledger["stats"]["closed_count"] == 1
+            assert abs(ledger["trades"][0]["net_pnl"] + 0.0525) < 1e-9
+            assert ledger["trades"][0]["close_reason"] == "signal_exit"
 
         # 4) 连续 3 次异常 → 熔断暂停
         async def _boom(s, eid): raise RuntimeError("network down")

@@ -117,6 +117,8 @@ async def count_by_status(session: AsyncSession, status: str) -> int:
 
 async def update_executor(session: AsyncSession, executor_id: str,
                           req: ExecutorUpdate) -> ExecutorModel | None:
+    from .settings_service import config_transition_lock
+
     m = await session.get(ExecutorModel, executor_id)
     if not m:
         return None
@@ -124,9 +126,11 @@ async def update_executor(session: AsyncSession, executor_id: str,
     if "params" in data:
         strat_cls = STRATEGIES[m.strategy_name]
         data["params"] = effective_params(strat_cls, data["params"])
-    for k, v in data.items():
-        setattr(m, k, v)
-    await session.commit()
+    # 与实盘配置写入串行：启动前完成切换，或启动后令配置切换被 running 状态拒绝。
+    async with config_transition_lock:
+        for k, v in data.items():
+            setattr(m, k, v)
+        await session.commit()
     return _to_dict(m)
 
 
@@ -143,13 +147,13 @@ async def delete_executor(session: AsyncSession, executor_id: str) -> ExecutorMo
 async def purge_executor(session: AsyncSession, executor_id: str) -> ExecutorModel | None:
     """永久删除已停止执行器及本地历史；不触碰交易所持仓或委托。"""
     from sqlalchemy import delete
-    from ..infrastructure.models import EquitySnapshotModel, SignalLogModel
+    from ..infrastructure.models import EquitySnapshotModel, ExecutionTradeModel, SignalLogModel
     m = await session.get(ExecutorModel, executor_id)
     if not m:
         return None
     if m.status != "stopped":
         raise ValueError("仅已停止的执行器可以永久删除")
-    for model in (SignalLogModel, EquitySnapshotModel):
+    for model in (SignalLogModel, EquitySnapshotModel, ExecutionTradeModel):
         await session.execute(delete(model).where(model.executor_id == executor_id))
     await session.delete(m)
     await session.commit()

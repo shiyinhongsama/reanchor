@@ -23,6 +23,7 @@ from ..domain.timeframes import timeframe_ms
 from ..infrastructure.db import SessionLocal
 from ..infrastructure.models import EquitySnapshotModel, ExecutorModel, SignalLogModel
 from . import executor_service as svc
+from . import execution_trade_service as trade_svc
 
 log = logging.getLogger("live_runner")
 
@@ -86,31 +87,39 @@ async def _set_stop_checked(adapter, symbol: str, stop_px: float, *, dry_run: bo
 
 
 async def _close_checked(adapter, symbol: str, qty: float, *, dry_run: bool) -> dict:
-    """平仓请求可重试（适配器按实际持仓 reduce-only 下单），确认空仓才返回。"""
+    """平仓请求可重试，确认空仓才返回；保留已成交订单，避免后续 no_position 覆盖。"""
     if dry_run:
         return await adapter.place_order(symbol, "close", qty, dry_run=True)
     last_error = None
+    filled_result = None
     for attempt in range(_ORDER_ATTEMPTS):
         try:
             result = await adapter.place_order(symbol, "close", qty, dry_run=False)
+            if result.get("id") or result.get("fill_price"):
+                filled_result = result
             await _confirm_position(adapter, symbol, 0)
-            return result
+            return filled_result or result
         except Exception as e:  # noqa: BLE001 - 已请求不等于已成交，必须核对实际持仓
             last_error = e
             if attempt + 1 < _ORDER_ATTEMPTS:
                 await asyncio.sleep(_RETRY_DELAY_S * (attempt + 1))
-    raise RuntimeError(f"平仓未确认（{_ORDER_ATTEMPTS} 次）：{last_error}") from last_error
+    raise ProtectionError(
+        f"真实平仓未确认（{_ORDER_ATTEMPTS} 次），已暂停，请检查 Gate 持仓：{last_error}"
+    ) from last_error
 
 
 async def _open_protected(adapter, symbol: str, side_name: str, qty: float,
                           stop_px: float | None) -> dict:
     """真实开仓请求仅发一次；持仓或初始止损失败时紧急平仓，任何不确定都暂停。"""
     try:
-        await adapter.place_order(symbol, side_name, qty, dry_run=False)
+        order = await adapter.place_order(symbol, side_name, qty, dry_run=False)
         expected_side = 1 if side_name == "long" else -1
         actual = await _confirm_position(adapter, symbol, expected_side)
         if stop_px is not None:
             await _set_stop_checked(adapter, symbol, stop_px, dry_run=False)
+        actual = dict(actual)
+        actual["order_id"] = order.get("id")
+        actual["fill_price"] = order.get("fill_price") or actual.get("entry_px")
         return actual
     except Exception as open_error:  # noqa: BLE001 - 结果未知时先清理，再暂停执行器
         try:
@@ -120,6 +129,38 @@ async def _open_protected(adapter, symbol: str, side_name: str, qty: float,
                 f"开仓保护失败且紧急平仓未确认，请立即检查 Gate 持仓与委托："
                 f"{open_error}；cleanup={close_error}") from close_error
         raise ProtectionError(f"开仓保护失败，已紧急平仓并确认空仓：{open_error}") from open_error
+
+
+async def _preflight_live(s: AsyncSession, m: ExecutorModel, adapter) -> None:
+    """任何信号和订单之前，核对真实持仓及同合约执行器冲突。"""
+    conflict = await s.scalar(
+        select(ExecutorModel.id).where(
+            ExecutorModel.symbol == m.symbol,
+            ExecutorModel.status == "running",
+            ExecutorModel.id != m.id,
+        ).limit(1))
+    if conflict:
+        raise ProtectionError(
+            f"同一合约已有 running 实盘执行器 {conflict}；为避免互相撤止损，当前执行器已暂停")
+
+    local = (m.state or {}).get("position")
+    actual = await adapter.get_position(m.symbol)
+    if not local and not actual:
+        return
+    if local and not actual:
+        raise ProtectionError(
+            "本地仍记录持仓但交易所已空仓，可能已被外部止损或手动平仓；"
+            "已暂停，请核对 Gate 成交后重建本地记录")
+    if actual and not local:
+        raise ProtectionError(
+            f"本地空仓但交易所已有 {actual.get('qty')} 的持仓；已暂停，禁止重复开仓")
+    if int(local["side"]) != int(actual["side"]):
+        raise ProtectionError(
+            f"本地与交易所持仓方向冲突：local={local['side']} actual={actual['side']}")
+    local_qty, actual_qty = float(local["qty"]), float(actual["qty"])
+    if abs(local_qty - actual_qty) > max(1e-12, abs(actual_qty) * 1e-8):
+        raise ProtectionError(
+            f"本地与交易所持仓数量不一致：local={local_qty} actual={actual_qty}")
 
 
 async def _record_failure(s: AsyncSession, m: ExecutorModel, err: Exception, *,
@@ -142,7 +183,7 @@ async def _record_failure(s: AsyncSession, m: ExecutorModel, err: Exception, *,
 
 
 async def tick(executor_id: str) -> dict | None:
-    """单执行器单次 bar 收盘触发：信号 → 动作 → 落日志。"""
+    """单执行器单次 bar 收盘触发：真实持仓预检 → 信号 → 动作 → 落日志。"""
     from ..infrastructure.exchange.ccxt_gate import CcxtGateAdapter   # 延迟导入便于测试替换
 
     settings = get_settings()
@@ -152,14 +193,17 @@ async def tick(executor_id: str) -> dict | None:
         m = await s.get(ExecutorModel, executor_id)
         if not m or m.status != "running":
             return None
-        try:
-            sig = await svc.compute_signal(s, executor_id)
-        except Exception as e:  # noqa: BLE001 - 任何失败都计入熔断
-            return await _record_failure(s, m, e)
-
         dry = not cfg["live_enabled"]
         adapter = CcxtGateAdapter(cfg["api_key"], cfg["api_secret"], cfg["sandbox"])
         try:
+            if not dry:
+                await _preflight_live(s, m, adapter)
+            sig = await svc.compute_signal(s, executor_id)
+            # 信号计算可能耗时数秒；用户在期间暂停后，本次 tick 不得继续下单。
+            await s.refresh(m)
+            if m.status != "running":
+                return None
+
             state = json.loads(json.dumps(m.state or {}))   # 深拷贝，原因同上
             if "cash" not in state:                          # 账面钱包：首 tick 以预算初始化
                 state["cash"] = float(m.equity_budget)
@@ -167,6 +211,10 @@ async def tick(executor_id: str) -> dict | None:
             fee_rate = float(settings.default_fee)
             pos = state.get("position")
             action = "hold"
+            if pos and pos.get("entry_px"):
+                # 功能上线前的持仓只接续本地状态；不伪造历史订单 ID 或成交均价。
+                await trade_svc.ensure_open(
+                    s, executor=m, position=pos, dry_run=dry, fee_rate=fee_rate)
 
             if pos and sig.exit_signal:                      # 斜率翻转 → 平仓
                 r = await _close_checked(adapter, m.symbol, pos["qty"], dry_run=dry)
@@ -174,27 +222,37 @@ async def tick(executor_id: str) -> dict | None:
                 fill = (r.get("fill_price") if not dry else None) or sig.close
                 if fill and pos.get("entry_px"):
                     fill = float(fill)
+                    exit_fee = pos["qty"] * fill * fee_rate
                     cash += pos["qty"] * (fill - float(pos["entry_px"])) * int(pos["side"]) \
-                        - pos["qty"] * fill * fee_rate       # 已实现盈亏 − 平仓手续费
+                        - exit_fee                             # 已实现盈亏 − 平仓手续费
+                    await trade_svc.record_close(
+                        s, executor_id=m.id, exit_px=fill, exit_fee=exit_fee,
+                        exit_time=datetime.now(timezone.utc), exit_bar_time=sig.as_of,
+                        exit_order_id=r.get("id"), reason="signal_exit")
                 state["position"] = None                    # 只有确认交易所空仓后才清本地状态
                 action = "close"
-            elif not pos and sig.entry_signal:               # 空仓 + 信号 → 开仓 + 初始止损
+            elif not pos and sig.entry_signal and sig.suggested_qty > 0 \
+                    and sig.suggested_stop and sig.suggested_stop > 0:
+                # 数量或保护价无效时保持空仓，绝不提交无保护/零数量订单。
                 side_name = "long" if sig.entry_signal > 0 else "short"
                 entry_px = None
+                entry_order_id = None
                 qty = sig.suggested_qty
                 if dry:
-                    await adapter.place_order(m.symbol, side_name, qty, dry_run=True)
-                    if sig.suggested_stop:
-                        await _set_stop_checked(adapter, m.symbol, sig.suggested_stop, dry_run=True)
+                    order = await adapter.place_order(m.symbol, side_name, qty, dry_run=True)
+                    entry_order_id = order.get("id")
+                    await _set_stop_checked(adapter, m.symbol, sig.suggested_stop, dry_run=True)
                 else:
                     # 开仓不重复发送；以回读的实际方向和数量记账，初始止损确认后才算成功。
                     actual = await _open_protected(
                         adapter, m.symbol, side_name, qty, sig.suggested_stop)
-                    entry_px = actual.get("entry_px")
+                    entry_px = actual.get("fill_price") or actual.get("entry_px")
+                    entry_order_id = actual.get("order_id")
                     qty = actual["qty"]
                 entry_px = entry_px or (float(sig.close) if sig.close else None)
                 if entry_px:
-                    cash -= qty * entry_px * fee_rate        # 开仓手续费
+                    entry_fee = qty * entry_px * fee_rate
+                    cash -= entry_fee                         # 开仓手续费
                 state["position"] = {
                     "side": sig.entry_signal, "qty": qty,
                     "entry_px": entry_px,
@@ -202,6 +260,15 @@ async def tick(executor_id: str) -> dict | None:
                     "entry_bar": sig.as_of.isoformat(),
                     "aligned_bars": 1,   # 入场信号本身要求斜率同向，与回测引擎对齐
                 }
+                if entry_px:
+                    # 先持久化已确认持仓，再写成交记录，避免账本异常导致下个 tick 重复开仓。
+                    m.state = json.loads(json.dumps(state))
+                    s.add(m)
+                    await trade_svc.record_open(
+                        s, executor_id=m.id, symbol=m.symbol, side=sig.entry_signal,
+                        qty=qty, entry_px=entry_px, entry_fee=entry_fee,
+                        entry_time=datetime.now(timezone.utc), entry_bar_time=sig.as_of,
+                        dry_run=dry, entry_order_id=entry_order_id)
                 action = "open"
             elif pos and sig.atr and sig.slope is not None and sig.close:
                 # 重锚止损：v1 每根按收盘重锚；v2 需斜率同向满 N 根（其间峰值跟踪）
@@ -215,7 +282,13 @@ async def tick(executor_id: str) -> dict | None:
                 new_stop = rs.update(sig.close, sig.atr, aligned)
                 pos["peak"], pos["aligned_bars"] = rs.peak, rs.aligned_bars
                 if new_stop != pos.get("current_stop"):
-                    await _set_stop_checked(adapter, m.symbol, new_stop, dry_run=dry)
+                    try:
+                        await _set_stop_checked(adapter, m.symbol, new_stop, dry_run=dry)
+                    except Exception as e:
+                        if not dry:
+                            raise ProtectionError(
+                                f"真实持仓止损重锚未确认，已暂停，请检查 Gate 委托：{e}") from e
+                        raise
                     pos["current_stop"] = new_stop
                     action = "trail_stop"
 

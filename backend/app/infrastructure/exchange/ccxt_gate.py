@@ -5,8 +5,8 @@
 - 非原生周期（2d）在适配层内重采样，调用方拿到的永远是目标周期；
 - 真实下单走 Gate 裸私有接口（设计决策 #12）：合约元信息用单合约公共接口
   轻量获取，避开 ccxt load_markets 的全量拉取（国内直连常超时）；
-- 安全闸：dry_run 默认；真实单需 API key + TP_LIVE_ENABLED；开仓名义价值
-  超过账户权益 × live_max_leverage 直接拒单；止损=价格触发委托，重锚=撤旧挂新。
+- 安全闸：dry_run 默认；真实单需 API key + TP_LIVE_ENABLED；按实际合约张数计算的
+  开仓名义价值超过正权益 × live_max_leverage 直接拒单；止损先挂新并确认，再撤旧。
 """
 from __future__ import annotations
 
@@ -155,12 +155,14 @@ class CcxtGateAdapter:
             if side not in ("long", "short"):
                 raise ValueError(f"非法 side: {side}")
             size = self._to_contracts(qty, quanto)
-            # 杠杆硬顶：开仓名义价值 ≤ 账户权益 × live_max_leverage
+            # 杠杆硬顶按实际下单张数计算，不能用取整前偏小的数量绕过限制。
             from ...core.config import get_settings
             max_lev = float(get_settings().live_max_leverage)
             equity = await self.get_equity()
-            notional = qty * await self._last_price(symbol)
-            if equity > 0 and notional > equity * max_lev:
+            if equity <= 0:
+                raise PermissionError(f"拒单：账户权益 {equity:.2f} USDT 必须大于 0")
+            notional = size * quanto * await self._last_price(symbol)
+            if notional > equity * max_lev:
                 raise PermissionError(
                     f"拒单：名义价值 {notional:.0f} USDT 超过权益 {equity:.0f} × {max_lev}x 杠杆硬顶")
             body = {"contract": contract, "size": size if side == "long" else -size,
@@ -186,15 +188,8 @@ class CcxtGateAdapter:
         quanto = (await self._contract_meta(symbol))["quanto"]
         size = self._to_contracts(float(pos["qty"]), quanto)
 
-        # 重锚 = 撤掉该合约全部未触发止损委托，再挂新价（幂等，可每 bar 调用）
         existing = await self._ex.privateFuturesGetSettlePriceOrders(
             {"settle": "usdt", "contract": contract, "status": "open"})
-        cancelled = 0
-        for o in existing or []:
-            await self._ex.privateFuturesDeleteSettlePriceOrdersOrderId(
-                {"settle": "usdt", "order_id": o["id"]})
-            cancelled += 1
-
         long = pos["side"] > 0
         body = {
             # 多单止损：价格 ≤ stop 触发，卖出平仓；空单反之。price_type=0 最新成交价，
@@ -204,6 +199,7 @@ class CcxtGateAdapter:
             "trigger": {"strategy_type": 0, "price_type": 0,
                         "price": str(stop_px), "rule": 2 if long else 1},
         }
+        # 先挂新单并回读确认，再撤旧单；新单失败时旧保护仍然有效。
         r = await self._ex.privateFuturesPostSettlePriceOrders({"settle": "usdt", **body})
         order_id = r.get("id")
         # 已提交 ≠ 已生效：必须回读未触发委托，核对 id 与触发价。
@@ -215,6 +211,14 @@ class CcxtGateAdapter:
         if matched is None or actual_px is None or not math.isclose(
                 float(actual_px), float(stop_px), rel_tol=1e-9, abs_tol=1e-8):
             raise RuntimeError(f"止损委托未确认：id={order_id} stop={stop_px} readback={actual_px}")
+
+        cancelled = 0
+        for o in existing or []:
+            if str(o.get("id")) == str(order_id):
+                continue
+            await self._ex.privateFuturesDeleteSettlePriceOrdersOrderId(
+                {"settle": "usdt", "order_id": o["id"]})
+            cancelled += 1
         return {"id": order_id, "symbol": contract, "stop_px": stop_px,
                 "cancelled": cancelled, "status": "open", "dry_run": False,
                 "verified": True}

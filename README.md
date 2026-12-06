@@ -29,8 +29,9 @@
 - **事件驱动回测引擎**：信号在已收盘 K 线上产生、下一根开盘成交，盘中用 high/low 保守判定止损，从机制上杜绝前视偏差
 - **执行器（Executor）模型**：策略是内置模板，执行器持有参数配置独立运行；资金模式可选固定预算（账面隔离）或账户余额比例（按 Gate 实时权益 × 比例定仓，读取失败退回账面）；bar 收盘触发，连续失败自动熔断（只停自己，不拖累其他执行器）
 - **回测 / 实盘共用领域逻辑**：同一套信号、仓位公式与 `ReanchorStop`；回测按下一根开盘成交，实盘在收盘偏移后市价执行并按实际成交价/量记账
-- **Dry-run 优先 + 真实下单可选**：默认全 dry-run；通过顶栏 ⚙ 或环境变量开启实盘总开关并配置 API key 后走 Gate 真实下单——市价 IOC 单、reduce-only 平仓、价格触发止损（重锚=撤旧挂新）、单笔名义价值杠杆硬顶拒单
-- **实盘保护闭环**：开仓请求只发一次，随后回读实际持仓并核对止损委托；平仓须确认空仓，止损与平仓支持有限重试。初始保护失败会紧急平仓并立即暂停；策略不设固定止盈
+- **成交流水与绩效统计**：执行器详情展示 round-trip 开平仓记录、真实订单 ID、双边手续费、净盈亏、胜率、盈亏比、平均持仓与多空分组；旧持仓以“接续”标记入账，不反推伪造历史成交
+- **Dry-run 优先 + 真实下单可选**：默认全 dry-run；通过顶栏 ⚙ 或环境变量开启实盘总开关并配置 API key 后走 Gate 真实下单——市价 IOC 单、reduce-only 平仓、价格触发止损（先挂新并回读确认，再撤旧）、按实际合约张数计算的单笔名义价值杠杆硬顶拒单
+- **实盘保护闭环**：每个 tick 先核对本地与交易所持仓，同合约多个 running 实盘执行器会冲突暂停；开仓请求只发一次，随后回读实际持仓并核对止损委托；平仓须确认空仓且保留首次实际成交记录，止损与平仓支持有限重试。初始保护或持仓重锚失败会立即暂停，暂停竞态与无效数量不会发单；策略不设固定止盈
 - **账户与真实持仓**：独立账户页只读展示 Gate USDT 合约权益、可用余额、保证金、未实现盈亏及全部实际持仓；区分正式网/测试网，30 秒自动刷新，不需要开启实盘总开关
 - **大盘总览**：恐慌贪婪指数、涨跌家数、按 24h 成交额的热力图，60 秒缓存
 - **新闻情绪**：多源 RSS 定时采集（CoinDesk / Cointelegraph / The Block / Decrypt），CryptoBERT 打标多/空/中，24h 半衰期加权情绪分；两级去重，单源失败不阻塞
@@ -80,6 +81,7 @@ docker compose up -d --build
 - 默认全 dry-run；真实下单需同时开启实盘总开关并配置 Gate API 凭证，可在顶栏 ⚙ 设置，也可用 `.env` 初始化
 - `TP_LIVE_MAX_LEVERAGE` 控制真实开仓的单笔名义价值硬顶（默认 3x）；`TP_NEWS_PROXY` 可配置 RSS / 模型下载代理
 - 顶栏 ⚙ 保存到 SQLite 的运行时配置优先于环境变量；修改 `.env` 不会覆盖已经入库的值
+- 有 running 执行器或本地持仓时禁止切换实盘总开关、Gate 环境或 API 凭证（接口返回 409）；先暂停全部执行器并处理持仓记录再修改，配置写入与执行器启停在单实例内串行
 
 开发模式（源码热挂载 + Vite dev server）：
 
@@ -94,6 +96,7 @@ cd backend
 PYTHONPATH=. python tests/test_engine_smoke.py      # 引擎冒烟 + 研究基线锚定
 PYTHONPATH=. python tests/test_executors.py         # 执行器 CRUD / 状态机
 PYTHONPATH=. python tests/test_live_runner.py       # 实盘调度 / 熔断 / 记账
+PYTHONPATH=. python tests/test_executor_trades.py   # 成交流水 / 费用 / 绩效统计
 PYTHONPATH=. python tests/test_sweep.py             # 参数扫描（网格展开 / 共享 K 线）
 PYTHONPATH=. python tests/test_walkforward.py       # Walk-Forward 走步验证
 PYTHONPATH=. python tests/test_dca.py               # 定投模拟（份额法 nav）
@@ -102,13 +105,14 @@ PYTHONPATH=. python tests/test_market.py            # 大盘总览（FNG / 热�
 PYTHONPATH=. python tests/test_news.py              # 新闻采集 / 去重 / 情绪聚合
 PYTHONPATH=. python tests/test_real_orders.py       # 真实下单安全闸（FakeEx，零网络）
 PYTHONPATH=. python tests/test_execution_protection.py # 持仓回读 / 止损重试 / 平仓确认
+PYTHONPATH=. python tests/test_live_safety.py       # 持仓冲突 / 暂停竞态 / 故障注入
 PYTHONPATH=. python tests/test_settings.py          # 运行时设置（凭证脱敏 / DB 覆盖 env）
 PYTHONPATH=. python tests/test_account.py           # 账户权益口径 / 全持仓映射 / 只读安全
 PYTHONPATH=. python tests/test_auth.py              # 登录令牌 / 中间件
-# …共 22 组，见 tests/ 目录
+# …共 24 组，见 tests/ 目录
 ```
 
-引擎结果**锚定研究基线**（BTC 日线，5% 风险 + VT 25%），防止移植漂移
+引擎结果**锚定研究基线**（BTC 日线 EMA20／K8，5% 风险 + VT 25%），防止移植漂移
 （完整研究过程见 [docs/EMA_Slope_Trend_Strategy_Paper.pdf](docs/EMA_Slope_Trend_Strategy_Paper.pdf)）：
 
 | 策略变体 | 研究基准年化 | 容差 |
@@ -116,19 +120,21 @@ PYTHONPATH=. python tests/test_auth.py              # 登录令牌 / 中间件
 | v1 每根重锚 | +23.4% | ±3pp |
 | v2 满 3 根棘轮重锚 | +25.1% | ±3pp |
 
-任何对信号、仓位或止损逻辑的意外改动都会让测试直接变红。
+任何对信号、仓位或止损逻辑的意外改动都会让测试直接变红。研究测试显式固定 EMA20／K8，不受新执行器默认值影响。
 
 ## 📦 内置策略
 
-**EMA 回调版 v1**（`ema_pullback_v1`）：回踩 EMA20 收回后顺斜率方向入场，斜率翻转出场，3×ATR 重锚止损。
+**EMA 回调版 v1**（`ema_pullback_v1`）：回踩 EMA 收回后顺斜率方向入场，斜率翻转出场，3×ATR 重锚止损。
 
 **EMA 趋势版 v1**（`ema_trend_v1`）：纯趋势跟踪，斜率方向持仓、斜率反转离场，同一套重锚止损。
 
 均线族支持 `ema / sma / wma / dema / tema`（见 [`strategies/ma.py`](backend/app/strategies/ma.py)），回测工作台可一键套用研究验证过的参数模板。
 
-| 参数 | 默认 | 范围 | 说明 |
+回调版新执行器默认采用走步验证更稳的 EMA15／K8、VT 1.25；已有执行器参数不会被改写，趋势版仍保留自己的默认参数。
+
+| 回调版参数 | 新执行器默认 | 范围 | 说明 |
 |---|---|---|---|
-| `ema_n` | 20 | 5–200 | 均线周期 |
+| `ema_n` | 15 | 5–200 | 均线周期 |
 | `slope_k` | 8 | 2–50 | 斜率回溯窗口 |
 | `atr_n` | 14 | 5–50 | ATR 周期 |
 | `atr_mult` | 3.0 | 1.0–8.0 | 止损 ATR 倍数 |
@@ -180,7 +186,7 @@ reanchor/
 - **账户比例 `account_pct`**：新开仓按「Gate 账户实时权益 × `equity_pct`」定仓；账户权益包含全账户已实现盈亏和浮盈，不再叠加本执行器浮盈。读取失败时退回账面权益。
 - **不在持仓中自动加仓**：浮盈只会影响后续新开仓；ATR 重锚只调整止损。最终数量仍受 ATR 止损距离、VT 系数和杠杆上限约束。
 - **多执行器共享账户**：账户比例包含手动交易和其他执行器的盈亏；当前没有跨执行器汇总风险硬顶，建议各执行器比例合计不超过 100%，并预留强平缓冲。
-- **停止与永久删除分离**：停止仅标记 `stopped` 并保留历史；仅已停止的执行器可永久删除，且会清理本地配置、信号与权益快照。两种操作都不会平仓或撤单，真实持仓和止损委托需在 Gate 核对处理。
+- **停止与永久删除分离**：停止仅标记 `stopped` 并保留历史；仅已停止的执行器可永久删除，且会清理本地配置、信号、成交流水与权益快照。两种操作都不会平仓或撤单，真实持仓和止损委托需在 Gate 核对处理。
 
 实盘上线与最小资金联调步骤见 **[实盘操作手册](docs/实盘操作手册.md)**。
 

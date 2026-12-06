@@ -57,8 +57,9 @@ async def _crud():
         # 创建：参数合并默认值
         m = await svc.create_executor(s, ExecutorCreate(
             symbol="ETHUSDT", timeframe="1d", params={"slope_k": 5}, equity_budget=500))
-        assert m.params == {"ema_n": 20, "slope_k": 5, "atr_n": 14, "atr_mult": 3.0,
+        assert m.params == {"ema_n": 15, "slope_k": 5, "atr_n": 14, "atr_mult": 3.0,
                         "reanchor_min_bars": 1, "ma_type": "ema"}
+        assert m.vol_target == 1.25
         assert m.status == "paused" and m.symbol == "ETHUSDT"
         eid = m.id
 

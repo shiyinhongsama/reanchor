@@ -20,7 +20,7 @@ export function executorChartOverlays(
   bars: ExecutorBar[],
 ): ChartOverlay[] {
   const kind = String(executor.params.ma_type ?? "ema").toUpperCase();
-  const period = Number(executor.params.ema_n ?? 20);
+  const period = Number(executor.params.ema_n ?? 15);
   const defaultShift = executor.strategy_name === "ema_pullback_v1" ? 8 : 5;
   const shift = Number(executor.params.slope_k ?? defaultShift);
   const name = `${kind}${period}`;

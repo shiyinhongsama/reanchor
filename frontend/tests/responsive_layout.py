@@ -49,6 +49,12 @@ def response_for(path):
         return {"enabled": False, "running_executors": 1, "open_positions": []}
     if path == "/api/v1/strategies":
         return {"strategies": [{
+            "name": "ema_pullback_v1", "description": "回调入场",
+            "params": {
+                "ema_n": {"type": "int", "default": 15, "min": 5, "max": 200},
+                "slope_k": {"type": "int", "default": 8, "min": 2, "max": 50},
+            },
+        }, {
             "name": "ema_trend_v1", "description": "趋势跟踪",
             "params": {"k": {"type": "float", "default": 3, "min": 1, "max": 5}},
         }]}
@@ -86,6 +92,34 @@ def response_for(path):
         return {"news": [{"id": "n1", "source": "CoinDesk", "title": "Bitcoin market update",
                           "url": "", "lang": "en", "published_at": NOW,
                           "sentiment": "bullish", "score": 0.8}]}
+    if path == "/api/v1/executors/ex-1/trades":
+        return {
+            "trades": [{
+                "id": "trade-open", "executor_id": "ex-1", "symbol": "BTCUSDT",
+                "side": -1, "qty": 0.02, "status": "open", "dry_run": True,
+                "backfilled": True, "entry_time": NOW, "entry_bar_time": NOW,
+                "entry_px": 100000, "entry_fee": 1.0, "entry_order_id": None,
+                "exit_time": None, "exit_bar_time": None, "exit_px": None,
+                "exit_fee": None, "exit_order_id": None, "close_reason": None,
+                "gross_pnl": None, "net_pnl": None,
+            }, {
+                "id": "trade-closed", "executor_id": "ex-1", "symbol": "BTCUSDT",
+                "side": 1, "qty": 0.01, "status": "closed", "dry_run": False,
+                "backfilled": False, "entry_time": "2026-11-30T08:00:00",
+                "entry_bar_time": "2026-11-30T08:00:00", "entry_px": 90000,
+                "entry_fee": 0.45, "entry_order_id": "open-1",
+                "exit_time": "2026-11-30T20:00:00", "exit_bar_time": "2026-11-30T20:00:00",
+                "exit_px": 95000, "exit_fee": 0.45, "exit_order_id": "close-1",
+                "close_reason": "signal_exit", "gross_pnl": 50.0, "net_pnl": 49.1,
+            }],
+            "stats": {
+                "open_count": 1, "closed_count": 1, "win_count": 1, "loss_count": 0,
+                "win_rate": 1.0, "profit_factor": None, "realized_pnl": 49.1,
+                "total_fees": 0.9, "avg_pnl": 49.1, "avg_win": 49.1,
+                "avg_loss": None, "avg_holding_hours": 12.0,
+                "long_count": 1, "short_count": 0, "long_pnl": 49.1, "short_pnl": 0.0,
+            },
+        }
     if path == "/api/v1/executors/ex-1/signals":
         return {"signals": []}
     if path == "/api/v1/executors/ex-1/equity":
@@ -200,6 +234,9 @@ async def main():
                 await page.wait_for_timeout(300)
                 box = await dialog.bounding_box()
                 assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390, f"新建执行器弹窗超出手机视口：{box}"
+                input_values = await dialog.locator("input").evaluate_all("(els) => els.map((e) => e.value)")
+                for default in ("15", "8", "1.25"):
+                    assert default in input_values, f"新建执行器缺少默认值 {default}：{input_values}"
                 await page.keyboard.press("Escape")
                 await dialog.wait_for(state="hidden")
                 await page.locator('[data-mobile-list="executors"] [data-mobile-item] button').first.click()
@@ -209,8 +246,17 @@ async def main():
                 await page.wait_for_timeout(500)
                 assert await sheet.get_by_text("EMA20", exact=True).is_visible(), "缺少当前均线图例"
                 assert await sheet.get_by_text("EMA20 · 5 根前", exact=True).is_visible(), "缺少偏移均线图例"
+                assert await sheet.get_by_role("tab", name="交易记录 · 2").is_visible(), "缺少交易记录标签"
+                assert await sheet.get_by_text("+49.10U", exact=True).first.is_visible(), "看不到已平仓净盈亏"
+                await sheet.locator('button[aria-expanded]').filter(has_text="已平仓").first.click()
+                assert await sheet.get_by_text("close-1", exact=True).is_visible(), "展开交易后看不到平仓订单号"
+                await page.screenshot(path=str(ROOT / "tests" / "responsive-executor-trades-mobile.png"), full_page=True)
+                await sheet.get_by_role("tab", name="绩效统计").click()
+                assert await sheet.get_by_text("已实现净利润", exact=True).is_visible(), "缺少绩效统计"
+                assert await sheet.get_by_text("100.0%", exact=True).is_visible(), "缺少胜率统计"
                 box = await sheet.bounding_box()
                 assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390, f"执行器详情抽屉超出手机视口：{box}"
+                assert not await page.evaluate("document.documentElement.scrollWidth > window.innerWidth"), "交易标签页导致整体横向溢出"
                 await page.screenshot(path=str(ROOT / "tests" / "responsive-executor-sheet-mobile.png"), full_page=True)
             except Exception as exc:
                 failures.append(f"dialogs: {exc}")
@@ -241,6 +287,9 @@ async def main():
                 await page.wait_for_timeout(500)
                 assert await desktop_sheet.get_by_text("EMA20", exact=True).is_visible()
                 assert await desktop_sheet.get_by_text("EMA20 · 5 根前", exact=True).is_visible()
+                assert await desktop_sheet.get_by_role("tab", name="交易记录 · 2").is_visible()
+                assert await desktop_sheet.get_by_role("tab", name="绩效统计").is_visible()
+                assert await desktop_sheet.get_by_text("+49.10U", exact=True).first.is_visible()
                 await page.screenshot(path=str(ROOT / "tests" / "responsive-executor-sheet-desktop.png"), full_page=True)
             except Exception as exc:
                 failures.append(f"desktop: {exc}")

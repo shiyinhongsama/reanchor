@@ -9,6 +9,7 @@ import app.infrastructure.exchange.ccxt_gate as gate_mod
 from app.infrastructure.models import Base
 from app.schemas import ExecutorCreate, ExecutorSignal, ExecutorUpdate
 from app.services import executor_service as svc
+from app.services import execution_trade_service as trade_svc
 from app.services import live_runner as lr
 from app.services import settings_service as ss
 
@@ -23,7 +24,9 @@ class FakeProtectionAdapter:
         self.position = self.opts.get("exchange_position")
         self.stop_attempts = 0
         self.close_attempts = 0
+        self.open_attempts = 0
         self.position_reads = 0
+        self.confirmation_reads = 0
         type(self).latest = self
 
     async def place_order(self, symbol, side, qty, *, dry_run=True):
@@ -32,14 +35,18 @@ class FakeProtectionAdapter:
             self.close_attempts += 1
             if self.close_attempts > self.opts.get("close_failures", 0):
                 self.position = None
-            return {"status": "finished", "fill_price": 106.0, "qty": qty}
+            return {"status": "finished", "id": "close-1", "fill_price": 106.0, "qty": qty}
+        self.open_attempts += 1
         self.position = {"side": 1 if side == "long" else -1, "qty": qty, "entry_px": 105.0}
-        return {"status": "finished", "fill_price": 105.0, "qty": qty}
+        return {"status": "finished", "id": "open-1", "fill_price": 105.0, "qty": qty}
 
     async def get_position(self, symbol):
         self.position_reads += 1
-        if self.position_reads <= self.opts.get("position_read_failures", 0):
-            raise RuntimeError("temporary position read failure")
+        # 本组故障专指开仓后的持仓回读；盘前 preflight 必须成功返回初始空仓。
+        if self.open_attempts:
+            self.confirmation_reads += 1
+            if self.confirmation_reads <= self.opts.get("position_read_failures", 0):
+                raise RuntimeError("temporary position read failure")
         return self.position
 
     async def set_stop(self, symbol, stop_px, *, dry_run=True):
@@ -55,6 +62,11 @@ class FakeProtectionAdapter:
 
 async def _new_executor(running=True):
     async with Session() as s:
+        # 场景间隔离，避免上一组 running 执行器触发同合约冲突保护。
+        previous = await svc.list_executors(s)
+        for item in previous:
+            item.status = "paused"
+        await s.commit()
         m = await svc.create_executor(s, ExecutorCreate(symbol="BTCUSDT", equity_budget=1000))
         if running:
             await svc.update_executor(s, m.id, ExecutorUpdate(status="running"))
@@ -104,9 +116,16 @@ async def test_open_confirms_position_and_retries_stop():
         _signal(entry_signal=1, suggested_qty=0.5, suggested_stop=99.0),
         {"position_read_failures": 2, "stop_failures": 2})
     assert result["action"] == "open", result
-    assert fake.position_reads == 3, fake.position_reads
+    assert fake.position_reads == 4, fake.position_reads  # 1 次盘前核对 + 3 次开仓后确认
+    assert fake.confirmation_reads == 3
     assert fake.stop_attempts == 3, fake.stop_attempts
     assert model.state["position"]["entry_px"] == 105.0
+    async with Session() as s:
+        ledger = await trade_svc.list_trades(s, model.id)
+        trade = ledger["trades"][0]
+        assert trade["status"] == "open" and trade["dry_run"] is False
+        assert trade["entry_order_id"] == "open-1"
+        assert trade["entry_px"] == 105.0
     print("open position confirmation + stop retry tests passed")
 
 
@@ -128,10 +147,16 @@ async def test_close_retries_until_exchange_is_flat():
         result = await lr.tick(eid)
         async with Session() as s:
             model = await svc.get_executor(s, eid)
+            ledger = await trade_svc.list_trades(s, eid)
         fake = FakeProtectionAdapter.latest
         assert result["action"] == "close", result
         assert fake.close_attempts == 2, fake.close_attempts
         assert model.state["position"] is None
+        trade = ledger["trades"][0]
+        assert trade["status"] == "closed" and trade["backfilled"] is True
+        assert trade["entry_order_id"] is None
+        assert trade["exit_order_id"] == "close-1"
+        assert trade["entry_px"] == 100.0 and trade["exit_px"] == 106.0
     finally:
         svc.compute_signal = original_compute
         ss.exchange_config = original_config

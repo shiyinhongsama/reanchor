@@ -194,7 +194,7 @@ class ExecutorCreate(BaseModel):
     equity_pct: float = Field(default=1.0, gt=0, le=1.0,
                               description="account_pct 模式下使用账户权益的比例（0-1）")
     risk_frac: float = Field(default=0.05, gt=0, le=0.5)
-    vol_target: float = Field(default=0.25, ge=0)
+    vol_target: float = Field(default=1.25, ge=0)
     max_leverage: float = Field(default=3.0, gt=0, le=10)
 
 

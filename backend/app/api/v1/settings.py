@@ -1,5 +1,5 @@
 """设置 API：交易所凭证（脱敏）、实盘总开关、连接测试。全部需登录令牌。"""
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ...infrastructure.exchange.ccxt_gate import CcxtGateAdapter
@@ -28,7 +28,10 @@ async def get_exchange():
 
 @router.put("/exchange")
 async def put_exchange(req: ExchangeSettingsIn):
-    return await ss.save_exchange(req.api_key, req.api_secret, req.sandbox)
+    try:
+        return await ss.save_exchange(req.api_key, req.api_secret, req.sandbox)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @router.post("/exchange/test")
@@ -49,5 +52,8 @@ async def test_exchange():
 
 @router.post("/live")
 async def toggle_live(req: LiveToggleIn):
-    """实盘总开关：开启后执行器与手动单走真实下单（需已配置凭证）。"""
-    return await ss.set_live(req.enabled)
+    """实盘总开关：有 running 执行器时禁止切换，避免 dry-run 与真实持仓混用。"""
+    try:
+        return await ss.set_live(req.enabled)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e

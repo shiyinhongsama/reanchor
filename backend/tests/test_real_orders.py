@@ -143,6 +143,29 @@ def test_close_reduce_only():
     print("close reduce-only tests passed")
 
 
+def test_non_positive_equity_rejected():
+    """权益为零或负数不能绕过杠杆硬顶。"""
+    for equity in (0.0, -10.0):
+        fake = FakeEx(equity=equity)
+        a = _adapter(fake)
+        _raises(PermissionError,
+                lambda: asyncio.run(a.place_order("BTCUSDT", "long", 0.01, dry_run=False)),
+                match="权益")
+        assert _posted(fake, "post_order") == []
+    print("non-positive equity rejection tests passed")
+
+
+def test_rounded_contract_notional_cap():
+    """硬顶按取整后的实际合约数量计算，不能用取整前较小名义价值放行。"""
+    fake = FakeEx(equity=1000.75)  # 上限 3002.25；取整前 3002.247，310 张实际为 3007
+    a = _adapter(fake)
+    _raises(PermissionError,
+            lambda: asyncio.run(a.place_order("BTCUSDT", "long", 0.030951, dry_run=False)),
+            match="杠杆硬顶")
+    assert _posted(fake, "post_order") == []
+    print("rounded contract leverage cap tests passed")
+
+
 def test_set_stop_replace_semantics():
     long_fake = FakeEx(position={"size": 200, "entry_price": "90000"})
     a = _adapter(long_fake)
@@ -153,6 +176,12 @@ def test_set_stop_replace_semantics():
     assert body["trigger"]["price"] == "91000.5"
     assert body["initial"]["size"] == -200 and body["initial"]["reduce_only"] is True
     assert r["cancelled"] == 2
+    names = [name for name, _params in long_fake.calls]
+    post_idx = names.index("post_trigger")
+    assert names[post_idx + 1] == "list_triggers", "新止损必须先回读确认"
+    assert names.index("del_trigger") > post_idx + 1, "确认新止损前不得撤旧止损"
+    assert all(p["order_id"] != "s1" for p in _posted(long_fake, "del_trigger"))
+    assert any(o["id"] == "s1" for o in long_fake.open_triggers)
 
     short_fake = FakeEx(position={"size": -200, "entry_price": "90000"})
     a2 = _adapter(short_fake)
@@ -164,14 +193,17 @@ def test_set_stop_replace_semantics():
     a3 = _adapter(none_fake)
     r3 = asyncio.run(a3.set_stop("BTCUSDT", 90000, dry_run=False))
     assert r3["status"] == "no_position" and _posted(none_fake, "post_trigger") == []
-    print("set_stop tests passed")
+    print("set_stop safe replacement tests passed")
 
 
 def test_set_stop_requires_readback_confirmation():
-    """止损委托回读不到新 id/价格时必须报错，不能把已提交当成已生效。"""
-    a = _adapter(FakeEx(position={"size": 200, "entry_price": "90000"}, confirm_stop=False))
+    """新止损回读失败必须报错，并保留旧止损，不能留下无保护仓位。"""
+    fake = FakeEx(position={"size": 200, "entry_price": "90000"}, confirm_stop=False)
+    a = _adapter(fake)
     _raises(RuntimeError, lambda: asyncio.run(a.set_stop("BTCUSDT", 91000.5, dry_run=False)),
             match="止损委托未确认")
+    assert _posted(fake, "del_trigger") == [], "新止损未确认时不得撤旧止损"
+    assert {o["id"] for o in fake.open_triggers} == {"t1", "t2"}
     print("stop readback confirmation tests passed")
 
 
@@ -195,6 +227,8 @@ if __name__ == "__main__":
     test_no_api_key_rejected()
     test_open_long_short()
     test_leverage_cap()
+    test_non_positive_equity_rejected()
+    test_rounded_contract_notional_cap()
     test_min_size()
     test_close_reduce_only()
     test_set_stop_replace_semantics()

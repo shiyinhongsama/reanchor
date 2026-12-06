@@ -9,6 +9,7 @@ from ...infrastructure.exchange.ccxt_gate import CcxtGateAdapter
 from ...services import bars_service
 from ...schemas import ExecutorCreate, ExecutorOut, ExecutorSignal, ExecutorUpdate
 from ...services import executor_service as svc
+from ...services import execution_trade_service as trade_svc
 from ...services.live_runner import runner as live_runner
 
 router = APIRouter(prefix="/executors", tags=["executors"])
@@ -83,6 +84,13 @@ async def purge_executor(executor_id: str,
         raise HTTPException(404, "executor not found")
     await live_runner.sync_executor(m.id)
     return m
+
+
+@router.get("/{executor_id}/trades")
+async def executor_trades(executor_id: str, limit: int = Query(100, ge=1, le=500),
+                          session: AsyncSession = Depends(get_session)):
+    """成交流水与全量绩效统计；列表 limit 不影响统计口径。"""
+    return await trade_svc.list_trades(session, executor_id, limit)
 
 
 @router.get("/{executor_id}/signals")
