@@ -38,7 +38,7 @@ def test_no_deposit_unchanged():
     res = _run(0.0)
     assert res.nav is None
     assert "total_deposited" not in res.metrics
-    assert abs(res.metrics["annualized"] - 0.234) < 0.03, res.metrics
+    assert abs(res.metrics["annualized"] - 0.249) < 0.03, res.metrics
 
 
 def test_deposits_counted():

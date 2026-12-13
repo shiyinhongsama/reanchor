@@ -3,7 +3,7 @@
 本目录归档论文 **[../EMA_Slope_Trend_Strategy_Paper.pdf](../EMA_Slope_Trend_Strategy_Paper.pdf)**
 中所有关键数字的可复现脚本与输入数据。平台代码（`backend/app/domain` 与
 `backend/app/services/backtest_engine.py`）是这些研究脚本的工程化移植，
-冒烟测试锚定的两条基线（v1 +23.4% / v2 +25.1%）即来自 `atr_reset_test.py`。
+冒烟测试锚定的两条基线（v1 +24.9% / v2 +25.3%）即来自修复后的 `atr_reset_test.py`。
 
 ## 数据
 
@@ -42,7 +42,11 @@
 ```bash
 cd docs/research
 cp data/*.csv .
-python atr_reset_test.py     # v0 +25.2% / v1 +26.6% / v2 +25.6%（三品种平均年化）
+python atr_reset_test.py     # v0 +25.3% / v1 +31.4% / v2 +25.8%（三品种平均年化）
 ```
 
 平台侧的等价验证见 `backend/tests/test_engine_smoke.py`。
+
+> **2026-12-13 初始止损前视修复**：旧论文 PDF 与 `make_paper.py` 尚未按修复后结果重制。
+> 新旧数字以 `research/initial_stop_fix/Initial_Stop_Fix_Comparison.md` 为准；
+> 完整结构化结果见同目录 `comparison.json`。

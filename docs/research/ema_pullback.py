@@ -151,7 +151,8 @@ for t in range(WARMUP, n):
                 entry_px = fill
                 entry_idx = t
                 peak_close = cl
-                stop = (cl - stop_dist) if direction > 0 else (cl + stop_dist)
+                signal_close = df.close.iloc[t - 1]
+                stop = (signal_close - stop_dist) if direction > 0 else (signal_close + stop_dist)
 
     # 2) 盘中: 移动止损(止损价来自 t-1 收盘)
     if pos != 0:

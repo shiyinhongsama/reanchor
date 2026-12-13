@@ -116,7 +116,9 @@ class BacktestEngine:
                     if qty > 0:
                         equity -= qty * fill * self.cost.fee
                         pos, entry_px = qty * direction, fill
-                        init_stop = (cl - dist) if direction > 0 else (cl + dist)
+                        # 初始风险在开盘成交前必须已经确定，只能使用信号 bar t-1。
+                        signal_close = d.close.iloc[t - 1]
+                        init_stop = (signal_close - dist) if direction > 0 else (signal_close + dist)
                         stop = ReanchorStop(direction, init_stop, atr_mult,
                                             self._min_aligned)
                         stop.aligned_bars = 1     # 入场信号本身要求斜率同向，与研究脚本对齐

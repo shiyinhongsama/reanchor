@@ -1,0 +1,306 @@
+{
+  "data_identical": true,
+  "vt_noise_threshold_changed_standard_results": false,
+  "vt125": {
+    "selected": [
+      {
+        "key": "ema15/K10",
+        "old": {
+          "full_total_return": 3.4170304381709826,
+          "full_annualized": 0.4991537515293751,
+          "full_max_drawdown": -0.2445976025473996,
+          "full_trades": 139.0,
+          "oos_annualized": 0.4040398727304224
+        },
+        "new": {
+          "full_total_return": 3.4057969011545657,
+          "full_annualized": 0.4981135443211739,
+          "full_max_drawdown": -0.2670238427636753,
+          "full_trades": 139.0,
+          "oos_annualized": 0.4021838798474508
+        }
+      },
+      {
+        "key": "ema15/K8",
+        "old": {
+          "full_total_return": 3.2430695470623467,
+          "full_annualized": 0.4828242599188947,
+          "full_max_drawdown": -0.2704466508054355,
+          "full_trades": 156.0,
+          "oos_annualized": 0.4550663417529095
+        },
+        "new": {
+          "full_total_return": 3.570782283325263,
+          "full_annualized": 0.5132011891432815,
+          "full_max_drawdown": -0.2279916208047072,
+          "full_trades": 155.0,
+          "oos_annualized": 0.4867746158881669
+        }
+      },
+      {
+        "key": "ema20/K8",
+        "old": {
+          "full_total_return": 2.212074003570787,
+          "full_annualized": 0.3744751113378552,
+          "full_max_drawdown": -0.2811558534340561,
+          "full_trades": 130.0,
+          "oos_annualized": 0.3889180826657514
+        },
+        "new": {
+          "full_total_return": 2.3460343305682057,
+          "full_annualized": 0.389868384307817,
+          "full_max_drawdown": -0.2710342083236585,
+          "full_trades": 130.0,
+          "oos_annualized": 0.393519285980022
+        }
+      }
+    ],
+    "champion": {
+      "old": {
+        "key": "ema15/K10",
+        "full_total_return": 3.4170304381709826,
+        "full_annualized": 0.4991537515293751,
+        "full_max_drawdown": -0.2445976025473996,
+        "full_trades": 139.0,
+        "oos_annualized": 0.4040398727304224
+      },
+      "new": {
+        "key": "ema15/K8",
+        "full_total_return": 3.570782283325263,
+        "full_annualized": 0.5132011891432815,
+        "full_max_drawdown": -0.2279916208047072,
+        "full_trades": 155.0,
+        "oos_annualized": 0.4867746158881669
+      }
+    }
+  },
+  "vt125_walkforward": {
+    "rows": [
+      {
+        "series": "FIXED_K8",
+        "old": {
+          "total_return": 1.3288191611354918,
+          "annualized": 0.5865105240085815,
+          "max_drawdown": -0.1566401450473277,
+          "trades": 72.0
+        },
+        "new": {
+          "total_return": 1.626280365664052,
+          "annualized": 0.6941239797746459,
+          "max_drawdown": -0.1565680212585326,
+          "trades": 71.0
+        }
+      },
+      {
+        "series": "FIXED_K10",
+        "old": {
+          "total_return": 1.3166716297916476,
+          "annualized": 0.5819870239334566,
+          "max_drawdown": -0.1608488650862701,
+          "trades": 64.0
+        },
+        "new": {
+          "total_return": 1.3200296761065853,
+          "annualized": 0.5832385687063024,
+          "max_drawdown": -0.1610277437110122,
+          "trades": 64.0
+        }
+      },
+      {
+        "series": "WF_CALMAR",
+        "old": {
+          "total_return": 1.183767560476892,
+          "annualized": 0.5317734270973284,
+          "max_drawdown": -0.1608488650862701,
+          "trades": 70.0
+        },
+        "new": {
+          "total_return": 1.470579980749168,
+          "annualized": 0.6385289452950889,
+          "max_drawdown": -0.1610277437110117,
+          "trades": 70.0
+        }
+      }
+    ],
+    "old_selection": {
+      "K10": 2,
+      "K8": 2
+    },
+    "new_selection": {
+      "K8": 3,
+      "K10": 1
+    }
+  },
+  "atr_reset": [
+    {
+      "variant": "现状 peak锚定",
+      "old": {
+        "annualized": 0.252,
+        "sharpe": 0.89,
+        "max_drawdown": -0.33299999999999996
+      },
+      "new": {
+        "annualized": 0.253,
+        "sharpe": 0.89,
+        "max_drawdown": -0.342
+      }
+    },
+    {
+      "variant": "v1 同向每日重锚",
+      "old": {
+        "annualized": 0.266,
+        "sharpe": 0.92,
+        "max_drawdown": -0.337
+      },
+      "new": {
+        "annualized": 0.314,
+        "sharpe": 0.99,
+        "max_drawdown": -0.35700000000000004
+      }
+    },
+    {
+      "variant": "v2 持续3日才重锚",
+      "old": {
+        "annualized": 0.256,
+        "sharpe": 0.9,
+        "max_drawdown": -0.32299999999999995
+      },
+      "new": {
+        "annualized": 0.258,
+        "sharpe": 0.9,
+        "max_drawdown": -0.33
+      }
+    }
+  ],
+  "single_symbol_and_control": [
+    {
+      "experiment": "日线 EMA20/K8 · btc",
+      "old": {
+        "total_return": 1.3169651701329812,
+        "annualized": 0.24491508133134565,
+        "sharpe": 0.9294267326270679,
+        "max_drawdown": -0.345267095981694,
+        "trades": 47
+      },
+      "new": {
+        "total_return": 1.3169651701329812,
+        "annualized": 0.24491508133134565,
+        "sharpe": 0.9294267326270679,
+        "max_drawdown": -0.345267095981694,
+        "trades": 47
+      }
+    },
+    {
+      "experiment": "日线 EMA20/K8 · ethusdt",
+      "old": {
+        "total_return": 0.8694339829920172,
+        "annualized": 0.17716871965470338,
+        "sharpe": 0.7519208559394895,
+        "max_drawdown": -0.33411690838456976,
+        "trades": 42
+      },
+      "new": {
+        "total_return": 0.7954811861293274,
+        "annualized": 0.1648461833209809,
+        "sharpe": 0.712756818855344,
+        "max_drawdown": -0.3604585270009818,
+        "trades": 42
+      }
+    },
+    {
+      "experiment": "日线 EMA20/K8 · solusdt",
+      "old": {
+        "total_return": 1.648230474801387,
+        "annualized": 0.2890525246839284,
+        "sharpe": 0.9552858713576619,
+        "max_drawdown": -0.3186739023247436,
+        "trades": 51
+      },
+      "new": {
+        "total_return": 1.776884821773085,
+        "annualized": 0.30509423836800886,
+        "sharpe": 1.0018768538659042,
+        "max_drawdown": -0.319464126397932,
+        "trades": 51
+      }
+    },
+    {
+      "experiment": "4h EMA50/K5 · BTC",
+      "old": {
+        "total_return": -0.023165478167068043,
+        "annualized": -0.006091993450966227,
+        "sharpe": -0.016184007550026507,
+        "max_drawdown": -0.17909787531594,
+        "trades": 255
+      },
+      "new": {
+        "total_return": -0.008535360649643553,
+        "annualized": -0.002232346271566432,
+        "sharpe": 0.0041805919885951025,
+        "max_drawdown": -0.16526558011113035,
+        "trades": 254
+      }
+    },
+    {
+      "experiment": "纯斜率趋势对照 · BTC（无 ATR 初始止损）",
+      "old": {
+        "total_return": 0.11314496022438969,
+        "annualized": 0.028339929925304208,
+        "sharpe": 0.6463068874077125,
+        "max_drawdown": -0.05296879377192942,
+        "trades": 70
+      },
+      "new": {
+        "total_return": 0.11314496022438969,
+        "annualized": 0.028339929925304208,
+        "sharpe": 0.6463068874077125,
+        "max_drawdown": -0.05296879377192942,
+        "trades": 70
+      }
+    }
+  ],
+  "other_output": {
+    "old": [
+      "raw    三品种均值: 年化 +25.2% | Sharpe 0.89 | MaxDD -33.3% | 年交易 12 笔   (单品种年化: +26.0% / +18.7% / +30.7%)",
+      "sm3    三品种均值: 年化 +7.8% | Sharpe 0.40 | MaxDD -39.1% | 年交易 12 笔   (单品种年化: +0.6% / +6.5% / +16.4%)",
+      "sm5    三品种均值: 年化 +15.9% | Sharpe 0.55 | MaxDD -36.6% | 年交易 11 笔   (单品种年化: -1.9% / +10.5% / +38.9%)",
+      "conf2  三品种均值: 年化 +17.4% | Sharpe 0.70 | MaxDD -32.0% | 年交易 12 笔   (单品种年化: +15.8% / +16.0% / +20.5%)",
+      "平台: 11/27 格为正（三品种×9参数）| 格均值中位 -6.5% | 区间 [-12.2%, +17.0%]",
+      "三品种组合 EMA20/k8: 年化 -11.4% | Sharpe -0.40 | MaxDD -53.4% | Calmar -0.21",
+      "平台: 22/27 格为正（三品种×9参数）| 格均值中位 +11.5% | 区间 [+2.6%, +20.6%]",
+      "三品种组合 EMA20/k8: 年化 +3.5% | Sharpe 0.29 | MaxDD -30.6% | Calmar 0.11",
+      "Fixed risk (no VT)  +26.5%   +6.6%    0.94    -6.6%    1.00     +5.0%     -4.1%",
+      "Vol target 10%      +37.7%   +9.1%    0.98    -7.0%    1.30     +7.3%     -5.2%",
+      "Vol target 15%      +47.7%  +11.2%    1.01    -8.7%    1.30     +8.3%     -5.8%",
+      "Vol target 25%      +54.2%  +12.5%    0.98    -9.8%    1.27     +9.5%     -7.0%",
+      "WF 动态选参累计收益: +5.7% | 固定参数累计收益: +11.1%",
+      "[v0 一次性] 年化 +25.4% | Sharpe 1.09 | MaxDD -21.9% | Calmar 1.16",
+      "[v0 定投] 投入 23,000 U | 期末 40,485 U | XIRR +31.9% | 净值MaxDD -21.9% | 低于本金 18%",
+      "[v1 一次性] 年化 +27.1% | Sharpe 1.14 | MaxDD -22.5% | Calmar 1.21",
+      "[v1 定投] 投入 23,000 U | 期末 40,709 U | XIRR +32.2% | 净值MaxDD -22.5% | 低于本金 18%",
+      "[v0 一次性] 年化 +nan% | Sharpe 1.09 | MaxDD -16.0% | Calmar nan",
+      "[v1 一次性] 年化 +nan% | Sharpe 1.28 | MaxDD -30.2% | Calmar nan"
+    ],
+    "new": [
+      "raw    三品种均值: 年化 +25.3% | Sharpe 0.89 | MaxDD -34.2% | 年交易 12 笔   (单品种年化: +26.0% / +17.4% / +32.4%)",
+      "sm3    三品种均值: 年化 +10.3% | Sharpe 0.45 | MaxDD -38.9% | 年交易 12 笔   (单品种年化: +0.6% / +5.8% / +24.5%)",
+      "sm5    三品种均值: 年化 +16.4% | Sharpe 0.56 | MaxDD -36.6% | 年交易 11 笔   (单品种年化: -1.9% / +10.8% / +40.3%)",
+      "conf2  三品种均值: 年化 +17.8% | Sharpe 0.72 | MaxDD -30.7% | 年交易 12 笔   (单品种年化: +15.8% / +15.5% / +22.2%)",
+      "平台: 11/27 格为正（三品种×9参数）| 格均值中位 -7.0% | 区间 [-12.1%, +17.1%]",
+      "三品种组合 EMA20/k8: 年化 -11.4% | Sharpe -0.40 | MaxDD -53.3% | Calmar -0.21",
+      "平台: 23/27 格为正（三品种×9参数）| 格均值中位 +11.4% | 区间 [+5.2%, +21.5%]",
+      "三品种组合 EMA20/k8: 年化 +6.3% | Sharpe 0.44 | MaxDD -29.5% | Calmar 0.21",
+      "Fixed risk (no VT)  +26.5%   +6.6%    0.94    -6.6%    1.00     +5.0%     -4.1%",
+      "Vol target 10%      +38.1%   +9.2%    0.98    -7.1%    1.30     +7.3%     -5.2%",
+      "Vol target 15%      +48.1%  +11.3%    1.01    -8.7%    1.30     +8.3%     -5.8%",
+      "Vol target 25%      +54.8%  +12.6%    0.99    -9.9%    1.27     +9.5%     -6.9%",
+      "WF 动态选参累计收益: +6.4% | 固定参数累计收益: +11.1%",
+      "[v0 一次性] 年化 +25.7% | Sharpe 1.10 | MaxDD -20.6% | Calmar 1.25",
+      "[v0 定投] 投入 23,000 U | 期末 40,356 U | XIRR +31.7% | 净值MaxDD -20.6% | 低于本金 18%",
+      "[v1 一次性] 年化 +32.9% | Sharpe 1.24 | MaxDD -21.6% | Calmar 1.53",
+      "[v1 定投] 投入 23,000 U | 期末 42,555 U | XIRR +34.9% | 净值MaxDD -21.6% | 低于本金 18%",
+      "[v0 一次性] 年化 +nan% | Sharpe 1.11 | MaxDD -15.5% | Calmar nan",
+      "[v1 一次性] 年化 +nan% | Sharpe 1.28 | MaxDD -29.7% | Calmar nan"
+    ]
+  }
+}

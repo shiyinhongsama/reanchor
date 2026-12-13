@@ -25,7 +25,7 @@ npm run build                                 # 提交前必跑
 
 ## 硬性规则（改动前必读）
 
-1. **无前视偏差**：信号只用已收盘 K 线；`pd.Timestamp(ms, unit="ms", tz="UTC")`（缺 `unit="ms"` 会把毫秒当纳秒）。
+1. **无前视偏差**：信号只用已收盘 K 线；初始止损必须使用信号 bar t−1 的 close/ATR，不得使用成交 bar 的 close；`pd.Timestamp(ms, unit="ms", tz="UTC")`（缺 `unit="ms"` 会把毫秒当纳秒）。
 2. **测试先行**：24 组测试全绿才能提交。`test_engine_smoke` 锚定研究基线 ±3pp——改信号/仓位/止损逻辑必红，需先确认是有意变更。
 3. **测试隔离**：换 FakeAdapter 的模块必须同步替换模块级 `SessionLocal`（`bt.SessionLocal = Session` 等），否则 K 线缓存污染开发库。
 4. **走步验证存档**：WF 的 OOS 拼接结果自动落 `backtest_runs`，策略名带 `·WF` 后缀；OOS 段跨折不逐笔记录，笔数为 0 属正常。

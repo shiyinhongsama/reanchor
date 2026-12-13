@@ -1,0 +1,1353 @@
+{
+  "scope": {
+    "strategy": "ema_pullback_v1",
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT"
+    ],
+    "timeframe": "1d",
+    "source_data": "local Binance USDT-M perpetual 1h CSV, resampled to 24h",
+    "raw_start": "2023-01-01 00:00:00+00:00",
+    "raw_end": "2026-11-01 00:00:00+00:00",
+    "equity_start": "2023-03-02 00:00:00+00:00",
+    "equity_end": "2026-11-01 00:00:00+00:00",
+    "risk_frac": 0.05,
+    "vol_target": 1.25,
+    "max_leverage": 3.0,
+    "fee": 0.0005,
+    "slippage": 0.0002,
+    "funding_per_8h": 0.0,
+    "grid": {
+      "ma_type": [
+        "ema",
+        "sma",
+        "wma",
+        "dema",
+        "tema"
+      ],
+      "ema_n": [
+        10,
+        15,
+        20,
+        30
+      ],
+      "slope_k": [
+        3,
+        5,
+        8,
+        10
+      ]
+    },
+    "combinations": 80,
+    "portfolio": "equal-weight mean of three independent equity curves",
+    "in_sample": "before 2025-01-01 UTC",
+    "out_of_sample": "from 2025-01-01 UTC"
+  },
+  "top_full_annualized": [
+    {
+      "key": "ema_ema15_k8",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 3.570782283325263,
+        "annualized": 0.5132011891432815,
+        "sharpe": 1.3141961843645722,
+        "max_drawdown": -0.22799162080470725,
+        "calmar": 2.2509651334198755,
+        "trades": 155,
+        "profit_factor": 2.551019234395496
+      },
+      "in_sample": {
+        "total_return": 1.2242550080865673,
+        "annualized": 0.5462062097168296,
+        "sharpe": 1.3622536844804463,
+        "max_drawdown": -0.22799162080470725,
+        "calmar": 2.3957293157922597,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 1.0677023147948281,
+        "annualized": 0.48677461588816695,
+        "sharpe": 1.2746208044901457,
+        "max_drawdown": -0.21752916006091783,
+        "calmar": 2.2377441983035675,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.870492440261416,
+          "annualized": 0.18611908417845768,
+          "sharpe": 0.6280269522444348,
+          "max_drawdown": -0.4455452000214417,
+          "calmar": 0.41773333922013023,
+          "trades": 52,
+          "profit_factor": 1.5940614451282564
+        },
+        "ETHUSDT": {
+          "total_return": 1.1065739597070845,
+          "annualized": 0.22517690430100834,
+          "sharpe": 0.6729177238554503,
+          "max_drawdown": -0.6505929168392639,
+          "calmar": 0.346110291816535,
+          "trades": 54,
+          "profit_factor": 1.8226851836336402
+        },
+        "SOLUSDT": {
+          "total_return": 8.676079675717633,
+          "annualized": 0.8564217838110135,
+          "sharpe": 1.5496431762333989,
+          "max_drawdown": -0.3028266413034211,
+          "calmar": 2.8280926015122647,
+          "trades": 49,
+          "profit_factor": 3.1344371306617207
+        }
+      }
+    },
+    {
+      "key": "wma_ema15_k10",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 10,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "wma"
+      },
+      "portfolio": {
+        "total_return": 3.4675686210001535,
+        "annualized": 0.5038098442271626,
+        "sharpe": 1.2739360670977802,
+        "max_drawdown": -0.29698857979440085,
+        "calmar": 1.6963946713908657,
+        "trades": 158,
+        "profit_factor": 2.0341934159627475
+      },
+      "in_sample": {
+        "total_return": 2.016315282839115,
+        "annualized": 0.8255191117285514,
+        "sharpe": 1.7404709441257968,
+        "max_drawdown": -0.29698857979440085,
+        "calmar": 2.779632510785571,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.49223781638900577,
+        "annualized": 0.24425482756761707,
+        "sharpe": 0.7841297472134416,
+        "max_drawdown": -0.24806786044576834,
+        "calmar": 0.9846290733862122,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 1.6195295191969712,
+          "annualized": 0.3001607736800964,
+          "sharpe": 0.8123783179220789,
+          "max_drawdown": -0.453758978085115,
+          "calmar": 0.6614982582753283,
+          "trades": 53,
+          "profit_factor": 1.4659476530992845
+        },
+        "ETHUSDT": {
+          "total_return": -0.07934301661835141,
+          "annualized": -0.022281156633570665,
+          "sharpe": 0.16348693963641975,
+          "max_drawdown": -0.7288382366266517,
+          "calmar": -0.03057078445375831,
+          "trades": 58,
+          "profit_factor": 0.952463539733963
+        },
+        "SOLUSDT": {
+          "total_return": 8.862519360421842,
+          "annualized": 0.8661041230898117,
+          "sharpe": 1.5333948859459758,
+          "max_drawdown": -0.30429954876693066,
+          "calmar": 2.84622217351094,
+          "trades": 47,
+          "profit_factor": 2.7042335936995987
+        }
+      }
+    },
+    {
+      "key": "ema_ema15_k10",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 10,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 3.4057969011545657,
+        "annualized": 0.49811354432117394,
+        "sharpe": 1.271009405472886,
+        "max_drawdown": -0.2670238427636753,
+        "calmar": 1.8654272186548542,
+        "trades": 139,
+        "profit_factor": 2.33481041255894
+      },
+      "in_sample": {
+        "total_return": 1.388604608231391,
+        "annualized": 0.6074780979183694,
+        "sharpe": 1.385434071378805,
+        "max_drawdown": -0.2670238427636753,
+        "calmar": 2.2749957143565154,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.857339258969972,
+        "annualized": 0.40218387984745085,
+        "sharpe": 1.1568015297826404,
+        "max_drawdown": -0.20719079636318438,
+        "calmar": 1.9411281143128745,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 1.7664342615923312,
+          "annualized": 0.31964244501402717,
+          "sharpe": 0.861308278978507,
+          "max_drawdown": -0.5302827623878755,
+          "calmar": 0.6027773627312905,
+          "trades": 50,
+          "profit_factor": 1.7158638943380329
+        },
+        "ETHUSDT": {
+          "total_return": 1.2213424702780498,
+          "annualized": 0.24302137273054725,
+          "sharpe": 0.7400736774635456,
+          "max_drawdown": -0.521929000459075,
+          "calmar": 0.4656215165602832,
+          "trades": 41,
+          "profit_factor": 1.994962803966191
+        },
+        "SOLUSDT": {
+          "total_return": 7.229613971593315,
+          "annualized": 0.7762709609680749,
+          "sharpe": 1.414536555605511,
+          "max_drawdown": -0.3173919589960458,
+          "calmar": 2.4457801748460364,
+          "trades": 48,
+          "profit_factor": 2.834870324955795
+        }
+      }
+    },
+    {
+      "key": "dema_ema20_k10",
+      "params": {
+        "ema_n": 20,
+        "slope_k": 10,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "dema"
+      },
+      "portfolio": {
+        "total_return": 3.2658791259486595,
+        "annualized": 0.4849927871378159,
+        "sharpe": 1.1860443502000197,
+        "max_drawdown": -0.32197057734985446,
+        "calmar": 1.5063264200406141,
+        "trades": 159,
+        "profit_factor": 2.0207757477543136
+      },
+      "in_sample": {
+        "total_return": 1.9411214044544933,
+        "annualized": 0.8005678280278463,
+        "sharpe": 1.5804178949119925,
+        "max_drawdown": -0.32197057734985446,
+        "calmar": 2.4864626905269867,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.45987651393465034,
+        "annualized": 0.22944953708128302,
+        "sharpe": 0.7431393998366882,
+        "max_drawdown": -0.23082130718636573,
+        "calmar": 0.9940570040010425,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.6024718065900656,
+          "annualized": 0.13715762074148552,
+          "sharpe": 0.515668836746919,
+          "max_drawdown": -0.41287055070582523,
+          "calmar": 0.3322049017712862,
+          "trades": 55,
+          "profit_factor": 1.3168970636479953
+        },
+        "ETHUSDT": {
+          "total_return": -0.4969013017462752,
+          "annualized": -0.1707638424446507,
+          "sharpe": -0.25281524525278215,
+          "max_drawdown": -0.6265918543181249,
+          "calmar": -0.2725280280422425,
+          "trades": 56,
+          "profit_factor": 0.6921075383288264
+        },
+        "SOLUSDT": {
+          "total_return": 9.640845764854893,
+          "annualized": 0.9051432678163234,
+          "sharpe": 1.5408751428998484,
+          "max_drawdown": -0.36901092723361184,
+          "calmar": 2.452890147730772,
+          "trades": 48,
+          "profit_factor": 2.602488225517558
+        }
+      }
+    },
+    {
+      "key": "dema_ema30_k10",
+      "params": {
+        "ema_n": 30,
+        "slope_k": 10,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "dema"
+      },
+      "portfolio": {
+        "total_return": 3.0355289534340653,
+        "annualized": 0.46269269979823124,
+        "sharpe": 1.2328942861188168,
+        "max_drawdown": -0.3204086883938546,
+        "calmar": 1.4440703905927714,
+        "trades": 128,
+        "profit_factor": 2.0599588351061064
+      },
+      "in_sample": {
+        "total_return": 1.796392479155362,
+        "annualized": 0.7517117164755966,
+        "sharpe": 1.6002016704781807,
+        "max_drawdown": -0.3204086883938546,
+        "calmar": 2.3461027859256216,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.4431196563126856,
+        "annualized": 0.2217247272386753,
+        "sharpe": 0.7884873391600041,
+        "max_drawdown": -0.2502445754166669,
+        "calmar": 0.8860321022723273,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 1.988173335834185,
+          "annualized": 0.34766998125700876,
+          "sharpe": 0.9054885741124454,
+          "max_drawdown": -0.35645407589510114,
+          "calmar": 0.9753570088487994,
+          "trades": 47,
+          "profit_factor": 1.619810044044455
+        },
+        "ETHUSDT": {
+          "total_return": 0.8567700791110899,
+          "annualized": 0.1837408819042501,
+          "sharpe": 0.6388825916459666,
+          "max_drawdown": -0.5311351014472799,
+          "calmar": 0.3459400092435579,
+          "trades": 37,
+          "profit_factor": 1.8791789081474155
+        },
+        "SOLUSDT": {
+          "total_return": 6.26164344535692,
+          "annualized": 0.7167073724875346,
+          "sharpe": 1.3498810718959264,
+          "max_drawdown": -0.37499043575555424,
+          "calmar": 1.9112684062020613,
+          "trades": 44,
+          "profit_factor": 2.430062302703801
+        }
+      }
+    },
+    {
+      "key": "ema_ema10_k10",
+      "params": {
+        "ema_n": 10,
+        "slope_k": 10,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 3.0242056046912653,
+        "annualized": 0.4615728580756502,
+        "sharpe": 1.1771055852812216,
+        "max_drawdown": -0.30797889312795934,
+        "calmar": 1.498715880779127,
+        "trades": 176,
+        "profit_factor": 1.983553294208683
+      },
+      "in_sample": {
+        "total_return": 1.5986426691798554,
+        "annualized": 0.6830568296886674,
+        "sharpe": 1.5269628829307769,
+        "max_drawdown": -0.24140344776159295,
+        "calmar": 2.8295239194895254,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.5600739445096681,
+        "annualized": 0.27482432374461796,
+        "sharpe": 0.827829180670635,
+        "max_drawdown": -0.30797889312795934,
+        "calmar": 0.8923479169412877,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.38579420805197695,
+          "annualized": 0.09300835490710346,
+          "sharpe": 0.42136434415763196,
+          "max_drawdown": -0.4399528525672347,
+          "calmar": 0.21140527755275706,
+          "trades": 59,
+          "profit_factor": 1.2092725364302896
+        },
+        "ETHUSDT": {
+          "total_return": -0.31546864761334337,
+          "annualized": -0.09815396089884043,
+          "sharpe": -0.03526365883992114,
+          "max_drawdown": -0.5629211836428911,
+          "calmar": -0.17436537076762038,
+          "trades": 63,
+          "profit_factor": 0.8275966833165304
+        },
+        "SOLUSDT": {
+          "total_return": 8.956829707488334,
+          "annualized": 0.8709512897755554,
+          "sharpe": 1.5029215038352715,
+          "max_drawdown": -0.3113788245468422,
+          "calmar": 2.7970793808573005,
+          "trades": 54,
+          "profit_factor": 2.6338901483321573
+        }
+      }
+    },
+    {
+      "key": "wma_ema30_k8",
+      "params": {
+        "ema_n": 30,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "wma"
+      },
+      "portfolio": {
+        "total_return": 2.9972573773954436,
+        "annualized": 0.45889851874757914,
+        "sharpe": 1.2558877110786493,
+        "max_drawdown": -0.28095062918852554,
+        "calmar": 1.633377793361857,
+        "trades": 107,
+        "profit_factor": 2.593176584914313
+      },
+      "in_sample": {
+        "total_return": 1.8116129373517236,
+        "annualized": 0.7569029569697787,
+        "sharpe": 1.7613571816187006,
+        "max_drawdown": -0.17721127568643946,
+        "calmar": 4.271189595796687,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.4309670866781128,
+        "annualized": 0.21609696026237035,
+        "sharpe": 0.7403417825429744,
+        "max_drawdown": -0.28095062918852554,
+        "calmar": 0.7691634679250474,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.5560649775384547,
+          "annualized": 0.12808516062122566,
+          "sharpe": 0.5267637393727581,
+          "max_drawdown": -0.3848190659883123,
+          "calmar": 0.3328451522854532,
+          "trades": 34,
+          "profit_factor": 1.5078392955015258
+        },
+        "ETHUSDT": {
+          "total_return": 0.9087375797340036,
+          "annualized": 0.19268099037186914,
+          "sharpe": 0.6302910850576973,
+          "max_drawdown": -0.4198258614462551,
+          "calmar": 0.45895455250923267,
+          "trades": 38,
+          "profit_factor": 1.733038245441424
+        },
+        "SOLUSDT": {
+          "total_return": 7.526969574913872,
+          "annualized": 0.7935398134101332,
+          "sharpe": 1.48858236049995,
+          "max_drawdown": -0.3225481381417531,
+          "calmar": 2.460221342407468,
+          "trades": 35,
+          "profit_factor": 3.2939138893815354
+        }
+      }
+    },
+    {
+      "key": "sma_ema15_k8",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "sma"
+      },
+      "portfolio": {
+        "total_return": 2.980853598108558,
+        "annualized": 0.45726418184224515,
+        "sharpe": 1.2545277424943944,
+        "max_drawdown": -0.29062140792178714,
+        "calmar": 1.5734015780602968,
+        "trades": 129,
+        "profit_factor": 2.0240213248844943
+      },
+      "in_sample": {
+        "total_return": 1.812387980933655,
+        "annualized": 0.7571669585722989,
+        "sharpe": 1.8420876719067407,
+        "max_drawdown": -0.20978730159471737,
+        "calmar": 3.6092125348704376,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.4205126698830812,
+        "annualized": 0.211238208192285,
+        "sharpe": 0.7100065851731601,
+        "max_drawdown": -0.29062140792178714,
+        "calmar": 0.7268501302186727,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.9738371874420253,
+          "annualized": 0.20363379945167925,
+          "sharpe": 0.6621709534004729,
+          "max_drawdown": -0.5362346340844046,
+          "calmar": 0.3797475703884259,
+          "trades": 45,
+          "profit_factor": 1.4039322969841228
+        },
+        "ETHUSDT": {
+          "total_return": 0.28459720061323823,
+          "annualized": 0.07064900224327064,
+          "sharpe": 0.3637781742677001,
+          "max_drawdown": -0.5325901713439267,
+          "calmar": 0.1326517199237764,
+          "trades": 45,
+          "profit_factor": 1.2467238204653555
+        },
+        "SOLUSDT": {
+          "total_return": 7.68412640627041,
+          "annualized": 0.8024902589056975,
+          "sharpe": 1.5433999400284129,
+          "max_drawdown": -0.2782919333625088,
+          "calmar": 2.883627452687812,
+          "trades": 39,
+          "profit_factor": 2.5118517337734585
+        }
+      }
+    },
+    {
+      "key": "dema_ema30_k8",
+      "params": {
+        "ema_n": 30,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "dema"
+      },
+      "portfolio": {
+        "total_return": 2.4762043156818496,
+        "annualized": 0.4044024347723536,
+        "sharpe": 1.157851248605103,
+        "max_drawdown": -0.3097277712546982,
+        "calmar": 1.305670567202066,
+        "trades": 138,
+        "profit_factor": 1.7891602289338926
+      },
+      "in_sample": {
+        "total_return": 1.930138880355703,
+        "annualized": 0.7968993708689032,
+        "sharpe": 1.7360926186243435,
+        "max_drawdown": -0.30457193180090836,
+        "calmar": 2.6164570259541113,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.18636162230639974,
+        "annualized": 0.09779151118601126,
+        "sharpe": 0.45653571323660463,
+        "max_drawdown": -0.3097277712546982,
+        "calmar": 0.3157337515775892,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 2.2880752824552713,
+          "annualized": 0.3832644168556345,
+          "sharpe": 0.9838879436937065,
+          "max_drawdown": -0.40754479947698474,
+          "calmar": 0.9404227887277422,
+          "trades": 49,
+          "profit_factor": 1.690907722090875
+        },
+        "ETHUSDT": {
+          "total_return": 0.5596810737880471,
+          "annualized": 0.12879911888781592,
+          "sharpe": 0.4957960236234786,
+          "max_drawdown": -0.5497533310537106,
+          "calmar": 0.23428529053375088,
+          "trades": 43,
+          "profit_factor": 1.5080404518592991
+        },
+        "SOLUSDT": {
+          "total_return": 4.580856590802231,
+          "annualized": 0.5978341871105357,
+          "sharpe": 1.236264953875386,
+          "max_drawdown": -0.42704696549960397,
+          "calmar": 1.3999260863758325,
+          "trades": 46,
+          "profit_factor": 1.9182438717291674
+        }
+      }
+    },
+    {
+      "key": "ema_ema20_k8",
+      "params": {
+        "ema_n": 20,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 2.3460343305682057,
+        "annualized": 0.389868384307817,
+        "sharpe": 1.169181786771201,
+        "max_drawdown": -0.27103420832365854,
+        "calmar": 1.4384471492331008,
+        "trades": 130,
+        "profit_factor": 2.1405013475695793
+      },
+      "in_sample": {
+        "total_return": 0.8265150472411464,
+        "annualized": 0.3887488805894155,
+        "sharpe": 1.108586721834664,
+        "max_drawdown": -0.27103420832365854,
+        "calmar": 1.4343166605935833,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.8363714692633366,
+        "annualized": 0.39351928598002206,
+        "sharpe": 1.252300549035581,
+        "max_drawdown": -0.16191114986350497,
+        "calmar": 2.430464401690485,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 1.75614889315188,
+          "annualized": 0.31830329466463003,
+          "sharpe": 0.8937069483679091,
+          "max_drawdown": -0.4332439955727059,
+          "calmar": 0.7346975328391209,
+          "trades": 46,
+          "profit_factor": 1.7125110541974349
+        },
+        "ETHUSDT": {
+          "total_return": 1.0215489452667184,
+          "annualized": 0.21149541076060796,
+          "sharpe": 0.6952813160451384,
+          "max_drawdown": -0.5338361424791707,
+          "calmar": 0.39618038932023064,
+          "trades": 38,
+          "profit_factor": 1.897194219928402
+        },
+        "SOLUSDT": {
+          "total_return": 4.260405153286018,
+          "annualized": 0.5722859657363515,
+          "sharpe": 1.1918171046291064,
+          "max_drawdown": -0.35148456208759704,
+          "calmar": 1.6281965908753804,
+          "trades": 46,
+          "profit_factor": 2.6699310475265854
+        }
+      }
+    }
+  ],
+  "top_full_calmar": [
+    {
+      "key": "ema_ema15_k8",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 3.570782283325263,
+        "annualized": 0.5132011891432815,
+        "sharpe": 1.3141961843645722,
+        "max_drawdown": -0.22799162080470725,
+        "calmar": 2.2509651334198755,
+        "trades": 155,
+        "profit_factor": 2.551019234395496
+      },
+      "in_sample": {
+        "total_return": 1.2242550080865673,
+        "annualized": 0.5462062097168296,
+        "sharpe": 1.3622536844804463,
+        "max_drawdown": -0.22799162080470725,
+        "calmar": 2.3957293157922597,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 1.0677023147948281,
+        "annualized": 0.48677461588816695,
+        "sharpe": 1.2746208044901457,
+        "max_drawdown": -0.21752916006091783,
+        "calmar": 2.2377441983035675,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.870492440261416,
+          "annualized": 0.18611908417845768,
+          "sharpe": 0.6280269522444348,
+          "max_drawdown": -0.4455452000214417,
+          "calmar": 0.41773333922013023,
+          "trades": 52,
+          "profit_factor": 1.5940614451282564
+        },
+        "ETHUSDT": {
+          "total_return": 1.1065739597070845,
+          "annualized": 0.22517690430100834,
+          "sharpe": 0.6729177238554503,
+          "max_drawdown": -0.6505929168392639,
+          "calmar": 0.346110291816535,
+          "trades": 54,
+          "profit_factor": 1.8226851836336402
+        },
+        "SOLUSDT": {
+          "total_return": 8.676079675717633,
+          "annualized": 0.8564217838110135,
+          "sharpe": 1.5496431762333989,
+          "max_drawdown": -0.3028266413034211,
+          "calmar": 2.8280926015122647,
+          "trades": 49,
+          "profit_factor": 3.1344371306617207
+        }
+      }
+    },
+    {
+      "key": "ema_ema15_k10",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 10,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 3.4057969011545657,
+        "annualized": 0.49811354432117394,
+        "sharpe": 1.271009405472886,
+        "max_drawdown": -0.2670238427636753,
+        "calmar": 1.8654272186548542,
+        "trades": 139,
+        "profit_factor": 2.33481041255894
+      },
+      "in_sample": {
+        "total_return": 1.388604608231391,
+        "annualized": 0.6074780979183694,
+        "sharpe": 1.385434071378805,
+        "max_drawdown": -0.2670238427636753,
+        "calmar": 2.2749957143565154,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.857339258969972,
+        "annualized": 0.40218387984745085,
+        "sharpe": 1.1568015297826404,
+        "max_drawdown": -0.20719079636318438,
+        "calmar": 1.9411281143128745,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 1.7664342615923312,
+          "annualized": 0.31964244501402717,
+          "sharpe": 0.861308278978507,
+          "max_drawdown": -0.5302827623878755,
+          "calmar": 0.6027773627312905,
+          "trades": 50,
+          "profit_factor": 1.7158638943380329
+        },
+        "ETHUSDT": {
+          "total_return": 1.2213424702780498,
+          "annualized": 0.24302137273054725,
+          "sharpe": 0.7400736774635456,
+          "max_drawdown": -0.521929000459075,
+          "calmar": 0.4656215165602832,
+          "trades": 41,
+          "profit_factor": 1.994962803966191
+        },
+        "SOLUSDT": {
+          "total_return": 7.229613971593315,
+          "annualized": 0.7762709609680749,
+          "sharpe": 1.414536555605511,
+          "max_drawdown": -0.3173919589960458,
+          "calmar": 2.4457801748460364,
+          "trades": 48,
+          "profit_factor": 2.834870324955795
+        }
+      }
+    },
+    {
+      "key": "tema_ema30_k3",
+      "params": {
+        "ema_n": 30,
+        "slope_k": 3,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "tema"
+      },
+      "portfolio": {
+        "total_return": 1.8558990915729252,
+        "annualized": 0.3311406302218405,
+        "sharpe": 1.0402498848539075,
+        "max_drawdown": -0.1883300455313074,
+        "calmar": 1.7582995282969478,
+        "trades": 227,
+        "profit_factor": 1.7355858626627383
+      },
+      "in_sample": {
+        "total_return": 0.9110836092321009,
+        "annualized": 0.4234408065987001,
+        "sharpe": 1.2444570864265074,
+        "max_drawdown": -0.1883300455313074,
+        "calmar": 2.2483975162014636,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.5059369315376474,
+        "annualized": 0.25047820125493403,
+        "sharpe": 0.848261432597147,
+        "max_drawdown": -0.1833852097937363,
+        "calmar": 1.3658582474380623,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.6370693088716224,
+          "annualized": 0.14379778398719245,
+          "sharpe": 0.5377976252484421,
+          "max_drawdown": -0.48755315107216246,
+          "calmar": 0.29493765689129764,
+          "trades": 81,
+          "profit_factor": 1.4061116091900234
+        },
+        "ETHUSDT": {
+          "total_return": 0.12409279186789224,
+          "annualized": 0.03239853740934384,
+          "sharpe": 0.2687872350675856,
+          "max_drawdown": -0.537994182845454,
+          "calmar": 0.060220980899807895,
+          "trades": 78,
+          "profit_factor": 1.079429980931127
+        },
+        "SOLUSDT": {
+          "total_return": 4.782960841255918,
+          "annualized": 0.613402852446292,
+          "sharpe": 1.316985396550052,
+          "max_drawdown": -0.2996316317274892,
+          "calmar": 2.0471899075200892,
+          "trades": 68,
+          "profit_factor": 2.1387717464604292
+        }
+      }
+    },
+    {
+      "key": "wma_ema15_k10",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 10,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "wma"
+      },
+      "portfolio": {
+        "total_return": 3.4675686210001535,
+        "annualized": 0.5038098442271626,
+        "sharpe": 1.2739360670977802,
+        "max_drawdown": -0.29698857979440085,
+        "calmar": 1.6963946713908657,
+        "trades": 158,
+        "profit_factor": 2.0341934159627475
+      },
+      "in_sample": {
+        "total_return": 2.016315282839115,
+        "annualized": 0.8255191117285514,
+        "sharpe": 1.7404709441257968,
+        "max_drawdown": -0.29698857979440085,
+        "calmar": 2.779632510785571,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.49223781638900577,
+        "annualized": 0.24425482756761707,
+        "sharpe": 0.7841297472134416,
+        "max_drawdown": -0.24806786044576834,
+        "calmar": 0.9846290733862122,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 1.6195295191969712,
+          "annualized": 0.3001607736800964,
+          "sharpe": 0.8123783179220789,
+          "max_drawdown": -0.453758978085115,
+          "calmar": 0.6614982582753283,
+          "trades": 53,
+          "profit_factor": 1.4659476530992845
+        },
+        "ETHUSDT": {
+          "total_return": -0.07934301661835141,
+          "annualized": -0.022281156633570665,
+          "sharpe": 0.16348693963641975,
+          "max_drawdown": -0.7288382366266517,
+          "calmar": -0.03057078445375831,
+          "trades": 58,
+          "profit_factor": 0.952463539733963
+        },
+        "SOLUSDT": {
+          "total_return": 8.862519360421842,
+          "annualized": 0.8661041230898117,
+          "sharpe": 1.5333948859459758,
+          "max_drawdown": -0.30429954876693066,
+          "calmar": 2.84622217351094,
+          "trades": 47,
+          "profit_factor": 2.7042335936995987
+        }
+      }
+    },
+    {
+      "key": "wma_ema30_k8",
+      "params": {
+        "ema_n": 30,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "wma"
+      },
+      "portfolio": {
+        "total_return": 2.9972573773954436,
+        "annualized": 0.45889851874757914,
+        "sharpe": 1.2558877110786493,
+        "max_drawdown": -0.28095062918852554,
+        "calmar": 1.633377793361857,
+        "trades": 107,
+        "profit_factor": 2.593176584914313
+      },
+      "in_sample": {
+        "total_return": 1.8116129373517236,
+        "annualized": 0.7569029569697787,
+        "sharpe": 1.7613571816187006,
+        "max_drawdown": -0.17721127568643946,
+        "calmar": 4.271189595796687,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.4309670866781128,
+        "annualized": 0.21609696026237035,
+        "sharpe": 0.7403417825429744,
+        "max_drawdown": -0.28095062918852554,
+        "calmar": 0.7691634679250474,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.5560649775384547,
+          "annualized": 0.12808516062122566,
+          "sharpe": 0.5267637393727581,
+          "max_drawdown": -0.3848190659883123,
+          "calmar": 0.3328451522854532,
+          "trades": 34,
+          "profit_factor": 1.5078392955015258
+        },
+        "ETHUSDT": {
+          "total_return": 0.9087375797340036,
+          "annualized": 0.19268099037186914,
+          "sharpe": 0.6302910850576973,
+          "max_drawdown": -0.4198258614462551,
+          "calmar": 0.45895455250923267,
+          "trades": 38,
+          "profit_factor": 1.733038245441424
+        },
+        "SOLUSDT": {
+          "total_return": 7.526969574913872,
+          "annualized": 0.7935398134101332,
+          "sharpe": 1.48858236049995,
+          "max_drawdown": -0.3225481381417531,
+          "calmar": 2.460221342407468,
+          "trades": 35,
+          "profit_factor": 3.2939138893815354
+        }
+      }
+    }
+  ],
+  "top_oos_annualized": [
+    {
+      "key": "ema_ema10_k8",
+      "params": {
+        "ema_n": 10,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 1.6863951954134846,
+        "annualized": 0.3091241239490772,
+        "sharpe": 0.9199499329967391,
+        "max_drawdown": -0.3505112587557253,
+        "calmar": 0.8819235223611142,
+        "trades": 195,
+        "profit_factor": 1.7569501863144714
+      },
+      "in_sample": {
+        "total_return": 0.28580648792461627,
+        "annualized": 0.14687742399471904,
+        "sharpe": 0.5597378409671884,
+        "max_drawdown": -0.3505112587557253,
+        "calmar": 0.41903767803669706,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 1.107098172697091,
+        "annualized": 0.5021741101228827,
+        "sharpe": 1.286406301900894,
+        "max_drawdown": -0.2074251406162262,
+        "calmar": 2.4209896092200083,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": -0.1624422756867322,
+          "annualized": -0.047169229463942974,
+          "sharpe": 0.11258852248053802,
+          "max_drawdown": -0.5960367239005151,
+          "calmar": -0.07913812617998355,
+          "trades": 68,
+          "profit_factor": 0.9124617469331504
+        },
+        "ETHUSDT": {
+          "total_return": 0.06383354767983551,
+          "annualized": 0.01700967325622682,
+          "sharpe": 0.2564837257730461,
+          "max_drawdown": -0.5848558437335946,
+          "calmar": 0.029083531332508718,
+          "trades": 68,
+          "profit_factor": 1.0386827161402092
+        },
+        "SOLUSDT": {
+          "total_return": 5.11814051386364,
+          "annualized": 0.638371943681064,
+          "sharpe": 1.2734498624033177,
+          "max_drawdown": -0.3823954118147205,
+          "calmar": 1.6694027280598496,
+          "trades": 59,
+          "profit_factor": 2.646951029290991
+        }
+      }
+    },
+    {
+      "key": "ema_ema30_k5",
+      "params": {
+        "ema_n": 30,
+        "slope_k": 5,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 1.1666942458138538,
+        "annualized": 0.23461035073207048,
+        "sharpe": 0.8982504912547707,
+        "max_drawdown": -0.27306819252595416,
+        "calmar": 0.8591639639969112,
+        "trades": 130,
+        "profit_factor": 1.9644124653482902
+      },
+      "in_sample": {
+        "total_return": 0.048320051906455275,
+        "annualized": 0.0260587550470488,
+        "sharpe": 0.2272198582885389,
+        "max_drawdown": -0.27306819252595416,
+        "calmar": 0.09542947791171982,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 1.09426457566579,
+        "annualized": 0.4971720389960368,
+        "sharpe": 1.430552874319941,
+        "max_drawdown": -0.21958240995711342,
+        "calmar": 2.2641706095362526,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 2.7296944027570125,
+          "annualized": 0.43160637113367706,
+          "sharpe": 1.1430440255453864,
+          "max_drawdown": -0.3284763368634499,
+          "calmar": 1.3139648817780718,
+          "trades": 42,
+          "profit_factor": 2.6108536521458903
+        },
+        "ETHUSDT": {
+          "total_return": 1.3029167301667908,
+          "annualized": 0.25530094187664787,
+          "sharpe": 0.7883887596578762,
+          "max_drawdown": -0.4830583934302394,
+          "calmar": 0.5285094832194795,
+          "trades": 40,
+          "profit_factor": 2.1969732710887326
+        },
+        "SOLUSDT": {
+          "total_return": -0.5464591890492174,
+          "annualized": -0.19387510050704726,
+          "sharpe": -0.556343871750294,
+          "max_drawdown": -0.723228286393871,
+          "calmar": -0.26806902350810796,
+          "trades": 48,
+          "profit_factor": 0.38297325644742897
+        }
+      }
+    },
+    {
+      "key": "ema_ema15_k8",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 3.570782283325263,
+        "annualized": 0.5132011891432815,
+        "sharpe": 1.3141961843645722,
+        "max_drawdown": -0.22799162080470725,
+        "calmar": 2.2509651334198755,
+        "trades": 155,
+        "profit_factor": 2.551019234395496
+      },
+      "in_sample": {
+        "total_return": 1.2242550080865673,
+        "annualized": 0.5462062097168296,
+        "sharpe": 1.3622536844804463,
+        "max_drawdown": -0.22799162080470725,
+        "calmar": 2.3957293157922597,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 1.0677023147948281,
+        "annualized": 0.48677461588816695,
+        "sharpe": 1.2746208044901457,
+        "max_drawdown": -0.21752916006091783,
+        "calmar": 2.2377441983035675,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.870492440261416,
+          "annualized": 0.18611908417845768,
+          "sharpe": 0.6280269522444348,
+          "max_drawdown": -0.4455452000214417,
+          "calmar": 0.41773333922013023,
+          "trades": 52,
+          "profit_factor": 1.5940614451282564
+        },
+        "ETHUSDT": {
+          "total_return": 1.1065739597070845,
+          "annualized": 0.22517690430100834,
+          "sharpe": 0.6729177238554503,
+          "max_drawdown": -0.6505929168392639,
+          "calmar": 0.346110291816535,
+          "trades": 54,
+          "profit_factor": 1.8226851836336402
+        },
+        "SOLUSDT": {
+          "total_return": 8.676079675717633,
+          "annualized": 0.8564217838110135,
+          "sharpe": 1.5496431762333989,
+          "max_drawdown": -0.3028266413034211,
+          "calmar": 2.8280926015122647,
+          "trades": 49,
+          "profit_factor": 3.1344371306617207
+        }
+      }
+    },
+    {
+      "key": "wma_ema15_k5",
+      "params": {
+        "ema_n": 15,
+        "slope_k": 5,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "wma"
+      },
+      "portfolio": {
+        "total_return": 0.6624597794028795,
+        "annualized": 0.1486062140852049,
+        "sharpe": 0.5958911798118166,
+        "max_drawdown": -0.35590010792339977,
+        "calmar": 0.41755034847359296,
+        "trades": 200,
+        "profit_factor": 1.3682261545237864
+      },
+      "in_sample": {
+        "total_return": -0.15790413048728558,
+        "annualized": -0.08943511605115984,
+        "sharpe": -0.21679223663607042,
+        "max_drawdown": -0.35590010792339977,
+        "calmar": -0.2512927477684523,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.9907919770521105,
+        "annualized": 0.45632197939254415,
+        "sharpe": 1.2301763038502664,
+        "max_drawdown": -0.17107366944918,
+        "calmar": 2.667400429661687,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 0.56116612814803,
+          "annualized": 0.12909197769749836,
+          "sharpe": 0.4972143030188857,
+          "max_drawdown": -0.5274987696096178,
+          "calmar": 0.2447246991552881,
+          "trades": 69,
+          "profit_factor": 1.3125721448315408
+        },
+        "ETHUSDT": {
+          "total_return": 0.260439482179992,
+          "annualized": 0.06512295936527956,
+          "sharpe": 0.35527352374606475,
+          "max_drawdown": -0.5788530722234633,
+          "calmar": 0.11250343565618873,
+          "trades": 72,
+          "profit_factor": 1.148186335669332
+        },
+        "SOLUSDT": {
+          "total_return": 1.1603011988513119,
+          "annualized": 0.23361633737701792,
+          "sharpe": 0.7152149236678408,
+          "max_drawdown": -0.3901760244831637,
+          "calmar": 0.5987460087699432,
+          "trades": 59,
+          "profit_factor": 1.6416138125745812
+        }
+      }
+    },
+    {
+      "key": "ema_ema30_k8",
+      "params": {
+        "ema_n": 30,
+        "slope_k": 8,
+        "atr_n": 14,
+        "atr_mult": 3.0,
+        "reanchor_min_bars": 1,
+        "ma_type": "ema"
+      },
+      "portfolio": {
+        "total_return": 0.6865570855028404,
+        "annualized": 0.15312058561782593,
+        "sharpe": 0.6759476161591018,
+        "max_drawdown": -0.23953116108056183,
+        "calmar": 0.6392512144435633,
+        "trades": 112,
+        "profit_factor": 1.6775060195112033
+      },
+      "in_sample": {
+        "total_return": -0.1413992612375835,
+        "annualized": -0.0797488822672513,
+        "sharpe": -0.3247232144197918,
+        "max_drawdown": -0.23953116108056183,
+        "calmar": -0.3329374011610508,
+        "trades": 0
+      },
+      "out_of_sample": {
+        "total_return": 0.9859643509910521,
+        "annualized": 0.45439281804172227,
+        "sharpe": 1.3561364279344768,
+        "max_drawdown": -0.18072105117498927,
+        "calmar": 2.51433253119882,
+        "trades": 0
+      },
+      "per_symbol": {
+        "BTCUSDT": {
+          "total_return": 1.34475804567814,
+          "annualized": 0.26147699162103066,
+          "sharpe": 0.8518721269194117,
+          "max_drawdown": -0.334473863236581,
+          "calmar": 0.781756126146341,
+          "trades": 36,
+          "profit_factor": 2.223076425652448
+        },
+        "ETHUSDT": {
+          "total_return": 0.9646137706868514,
+          "annualized": 0.20209812279526362,
+          "sharpe": 0.6878864499705291,
+          "max_drawdown": -0.43822185608777275,
+          "calmar": 0.4611776432136347,
+          "trades": 35,
+          "profit_factor": 1.8561360147381183
+        },
+        "SOLUSDT": {
+          "total_return": -0.2555670094924829,
+          "annualized": -0.07729491542742584,
+          "sharpe": -0.0594368698789159,
+          "max_drawdown": -0.5822179459514245,
+          "calmar": -0.13275941761141571,
+          "trades": 41,
+          "profit_factor": 0.7081570867348677
+        }
+      }
+    }
+  ]
+}

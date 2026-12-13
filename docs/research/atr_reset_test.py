@@ -62,7 +62,8 @@ def run(csv, variant):
                     equity -= qty * fill * FEE
                     pos, entry_px = qty * direction, fill
                     peak = cl
-                    stop = (cl - dist) if direction > 0 else (cl + dist)
+                    signal_close = d.close.iloc[t - 1]
+                    stop = (signal_close - dist) if direction > 0 else (signal_close + dist)
                     entry_stop = stop
                     aligned_days = 1
         # 盘中止损

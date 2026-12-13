@@ -20,14 +20,14 @@ def _daily_bars() -> pd.DataFrame:
 
 
 def test_engine_reproduces_research_baseline():
-    """BTC 日线回调版 v1（5% 风险 + VT25%）年化应接近研究值 +23.4%（±3pp 容差）。"""
+    """BTC 日线回调版 v1（5% 风险 + VT25%）修复后年化锚定 +24.9%（±3pp）。"""
     engine = BacktestEngine(
         strategy=EmaPullbackV1(), params=StrategyParams({"ema_n": 20, "slope_k": 8}),
         sizing=SizingConfig(risk_frac=0.05, vol_target=0.25, max_leverage=3.0, bars_per_year=365.0),
         cost=CostModel(fee=0.0005, slippage=0.0002),
         initial_equity=10_000.0)
     result = engine.run(_daily_bars())
-    assert abs(result.metrics["annualized"] - 0.234) < 0.03, result.metrics
+    assert abs(result.metrics["annualized"] - 0.249) < 0.03, result.metrics
     assert result.metrics["trades"] > 30
 
 
@@ -66,15 +66,55 @@ def test_reanchor_v2_peak_trailing_until_aligned():
 
 
 def test_engine_v2_mode_runs():
-    """reanchor_min_bars=3（v2）锚定研究基准：BTC 年化 +25.1%（±3pp）。"""
+    """reanchor_min_bars=3（v2）锚定研究基准：BTC 年化 +25.3%（±3pp）。"""
     engine = BacktestEngine(
         strategy=EmaPullbackV1(), params=StrategyParams({"ema_n": 20, "slope_k": 8, "reanchor_min_bars": 3}),
         sizing=SizingConfig(risk_frac=0.05, vol_target=0.25, max_leverage=3.0, bars_per_year=365.0),
         cost=CostModel(fee=0.0005, slippage=0.0002),
         initial_equity=10_000.0)
     result = engine.run(_daily_bars())
-    assert abs(result.metrics["annualized"] - 0.251) < 0.03, result.metrics
+    assert abs(result.metrics["annualized"] - 0.253) < 0.03, result.metrics
     assert result.metrics["trades"] > 20
+
+
+class _OneShotLongStrategy:
+    """固定在 t=2 开盘做多，用于隔离初始止损的数据口径。"""
+
+    def prepare(self, bars, params):
+        d = bars.copy()
+        d["atr"] = 2.0
+        return d
+
+    def entry_signal(self, bars, t, params):
+        return 1 if t == 2 else 0
+
+    def exit_signal(self, bars, t, pos_side, params):
+        return False
+
+
+def _initial_stop_run(execution_close: float):
+    bars = pd.DataFrame({
+        "open_time": pd.date_range("2024-01-01", periods=6, freq="1h", tz="UTC"),
+        "open": [100.0] * 6,
+        "high": [101.0, 101.0, max(101.0, execution_close + 1), 101.0, 101.0, 101.0],
+        "low": [99.0] * 6,
+        "close": [100.0, 100.0, execution_close, 100.0, 100.0, 100.0],
+        "volume": [1.0] * 6,
+    })
+    engine = BacktestEngine(
+        strategy=_OneShotLongStrategy(), params=StrategyParams({"atr_mult": 3.0}),
+        sizing=SizingConfig(risk_frac=0.01, max_leverage=1.0, vol_target=0.0,
+                            bars_per_year=8760.0),
+        cost=CostModel(fee=0.0001, slippage=0.0), initial_equity=1_000.0, warmup=1)
+    return engine.run(bars)
+
+
+def test_initial_stop_uses_signal_close_not_execution_close():
+    first = _initial_stop_run(execution_close=100.0)
+    changed = _initial_stop_run(execution_close=140.0)
+    # 信号 bar（t-1）收盘 100、ATR=2，初始止损必须为 100-3×2=94。
+    assert first.trades.iloc[0]["entry_stop"] == 94.0
+    assert changed.trades.iloc[0]["entry_stop"] == 94.0
 
 
 if __name__ == "__main__":
@@ -83,4 +123,5 @@ if __name__ == "__main__":
     test_reanchor_stop_never_below_entry_stop()
     test_reanchor_v2_peak_trailing_until_aligned()
     test_engine_v2_mode_runs()
+    test_initial_stop_uses_signal_close_not_execution_close()
     print("all smoke tests passed")

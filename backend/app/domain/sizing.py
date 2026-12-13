@@ -28,7 +28,8 @@ def vt_scalar(equity_returns: list[float], cfg: SizingConfig) -> float:
     if cfg.vol_target <= 0 or len(equity_returns) < cfg.vol_lookback:
         return 1.0
     sigma = float(np.std(equity_returns[-cfg.vol_lookback:]) * np.sqrt(cfg.bars_per_year))
-    if sigma <= 0:
+    # 份额法 nav 的浮点噪声不应把 VT 从 1 突然放大到上限。
+    if sigma <= 1e-12:
         return 1.0
     return float(min(max(cfg.vol_target / sigma, cfg.vol_floor), cfg.vol_cap))
 

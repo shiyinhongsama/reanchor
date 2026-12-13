@@ -57,7 +57,8 @@ def run(csv, rule, ema_n, slope_k, risk=RISK):
                 if qty > 0:
                     equity -= qty * fill * FEE
                     pos, entry_px = qty * direction, fill
-                    stop = (cl - dist) if direction > 0 else (cl + dist)
+                    signal_close = d.close.iloc[t - 1]
+                    stop = (signal_close - dist) if direction > 0 else (signal_close + dist)
                     entry_stop = stop
         if pos != 0:
             hit = (pos > 0 and l <= stop) or (pos < 0 and h >= stop)
