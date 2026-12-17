@@ -10,9 +10,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,7 @@ from ..domain.sizing import ReanchorStop
 from ..domain.timeframes import timeframe_ms
 from ..infrastructure.db import SessionLocal
 from ..infrastructure.models import EquitySnapshotModel, ExecutorModel, SignalLogModel
+from . import executor_retry as retry_policy
 from . import executor_service as svc
 from . import execution_trade_service as trade_svc
 
@@ -169,20 +171,33 @@ async def _record_failure(s: AsyncSession, m: ExecutorModel, err: Exception, *,
                                                     # 使最终赋值内容相等、SQLAlchemy 跳过 UPDATE
     fails = int(state.get("consecutive_failures", 0)) + 1
     state["consecutive_failures"] = fails
-    m.state = json.loads(json.dumps(state))
     action = action or "error"
+    retry = None
     if pause or fails >= 3:
+        state.pop("retry", None)
         m.status = "paused"            # 熔断：只停这一个执行器
         if not pause:
             action = "circuit_break"
         log.warning("executor %s paused after %d failures: %s", m.id, fails, err)
-    s.add(SignalLogModel(executor_id=m.id, bar_time=None, action=action,
-                         detail={"error": str(err)[:500]}))
+    else:
+        # 只登记可重试普通错误；真实仓位/保护异常在上面立即熔断。
+        retry = retry_policy.build_retry_state(
+            state.get("retry"), m.timeframe, str(err)[:500], datetime.now(timezone.utc))
+        state["retry"] = retry
+    m.state = json.loads(json.dumps(state))
+    bar_time = datetime.fromisoformat(retry["bar_open_time"]) if retry else None
+    s.add(SignalLogModel(
+        executor_id=m.id, bar_time=bar_time, action=action,
+        detail={"error": str(err)[:500],
+                "retry_at": retry["next_retry_at"] if retry else None,
+                "failed_attempts": retry["failed_attempts"] if retry else fails,
+                "bar_open_time": retry["bar_open_time"] if retry else None}))
     await s.commit()
-    return {"executor_id": m.id, "action": action, "error": str(err)}
+    return {"executor_id": m.id, "action": action, "error": str(err),
+            "retry_at": retry["next_retry_at"] if retry else None}
 
 
-async def tick(executor_id: str) -> dict | None:
+async def _tick_unlocked(executor_id: str, is_retry: bool = False) -> dict | None:
     """单执行器单次 bar 收盘触发：真实持仓预检 → 信号 → 动作 → 落日志。"""
     from ..infrastructure.exchange.ccxt_gate import CcxtGateAdapter   # 延迟导入便于测试替换
 
@@ -193,6 +208,25 @@ async def tick(executor_id: str) -> dict | None:
         m = await s.get(ExecutorModel, executor_id)
         if not m or m.status != "running":
             return None
+        now = datetime.now(timezone.utc)
+        current_bar = retry_policy.closed_bar_open_at(m.timeframe, now).isoformat()
+        retry_context = json.loads(json.dumps((m.state or {}).get("retry") or {})) or None
+        if is_retry and (not retry_context or retry_context.get("bar_open_time") != current_bar):
+            if retry_context:
+                state = json.loads(json.dumps(m.state or {}))
+                state.pop("retry", None)
+                m.state = state
+                s.add(m)
+                await s.commit()
+            return None
+        if not is_retry and retry_context and retry_context.get("bar_open_time") != current_bar:
+            # 新周期正常任务作废旧补检，不跨周期追单。
+            state = json.loads(json.dumps(m.state or {}))
+            state.pop("retry", None)
+            m.state = state
+            s.add(m)
+            await s.commit()
+            retry_context = None
         dry = not cfg["live_enabled"]
         adapter = CcxtGateAdapter(cfg["api_key"], cfg["api_secret"], cfg["sandbox"])
         try:
@@ -293,6 +327,7 @@ async def tick(executor_id: str) -> dict | None:
                     action = "trail_stop"
 
             state["consecutive_failures"] = 0
+            state.pop("retry", None)
             state["cash"] = round(cash, 4)
             # 盯市盈亏与权益快照（每 tick 一条，账面口径见 EquitySnapshotModel docstring）
             pos_now = state.get("position")
@@ -308,41 +343,78 @@ async def tick(executor_id: str) -> dict | None:
                 equity=round(equity, 4), cash=round(cash, 4),
                 unrealized=round(unreal, 4),
                 close=float(sig.close) if sig.close else None))
+            detail = {"close": sig.close, "dry_run": dry, "explain": sig.explain}
+            if is_retry and retry_context:
+                detail["retry_attempt"] = int(retry_context["failed_attempts"]) + 1
+                detail["retry_of"] = retry_context["bar_open_time"]
             s.add(SignalLogModel(
                 executor_id=m.id, bar_time=sig.as_of, action=action,
                 entry_signal=sig.entry_signal, exit_signal=sig.exit_signal,
                 side=(state.get("position") or {}).get("side"),
                 qty=sig.suggested_qty or None, stop=sig.suggested_stop,
-                atr=sig.atr, slope=sig.slope,
-                detail={"close": sig.close, "dry_run": dry, "explain": sig.explain}))
+                atr=sig.atr, slope=sig.slope, detail=detail))
             await s.commit()
+            runner._remove_retry(executor_id)
             return {"executor_id": m.id, "action": action}
         except ProtectionError as e:
             # 真实仓位/保护状态不确定：立即暂停，不能等连续三次，也不能下个 tick 重复开仓。
-            return await _record_failure(s, m, e, pause=True, action="protection_error")
+            result = await _record_failure(s, m, e, pause=True, action="protection_error")
+            runner._remove_retry(executor_id)
+            return result
         except Exception as e:  # noqa: BLE001 - 普通失败保留连续三次熔断语义
-            return await _record_failure(s, m, e)
+            result = await _record_failure(s, m, e)
+            retry = (m.state or {}).get("retry")
+            if result.get("retry_at") and retry:
+                runner._add_retry(executor_id, retry)
+            else:
+                runner._remove_retry(executor_id)
+            return result
         finally:
             await adapter.close()
 
 
+_TICK_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+async def tick(executor_id: str, is_retry: bool = False) -> dict | None:
+    """主任务与补检共用执行器级锁，避免单实例内并发交易。"""
+    lock = _TICK_LOCKS.setdefault(executor_id, asyncio.Lock())
+    async with lock:
+        return await _tick_unlocked(executor_id, is_retry=is_retry)
+
+
 class LiveRunner:
-    """执行器调度器：running 执行器各有自己的 bar 收盘触发任务。"""
+    """执行器调度器：主任务按 bar 收盘触发，普通失败可注册一次性补检。"""
 
     def __init__(self):
         self._scheduler = AsyncIOScheduler(timezone=timezone.utc)
         self._started = False
 
     async def start(self) -> None:
+        now = datetime.now(timezone.utc)
         async with SessionLocal() as s:
             rows = await s.execute(
-                select(ExecutorModel.id, ExecutorModel.timeframe)
-                .where(ExecutorModel.status == "running"))
-            for eid, tf in rows.all():
-                self._add_job(eid, tf)
+                select(ExecutorModel).where(ExecutorModel.status == "running"))
+            dirty = False
+            for m in rows.scalars():
+                self._add_job(m.id, m.timeframe)
+                retry = (m.state or {}).get("retry")
+                if not retry:
+                    continue
+                current_bar = retry_policy.closed_bar_open_at(m.timeframe, now).isoformat()
+                if retry.get("bar_open_time") == current_bar:
+                    self._add_retry(m.id, retry, now=now)
+                else:
+                    state = json.loads(json.dumps(m.state or {}))
+                    state.pop("retry", None)
+                    m.state = state
+                    s.add(m)
+                    dirty = True
+            if dirty:
+                await s.commit()
         self._scheduler.start()
         self._started = True
-        log.info("live runner started, %d executor jobs", len(self._scheduler.get_jobs()))
+        log.info("live runner started, %d executor jobs", len(self.jobs()))
 
     def _add_job(self, executor_id: str, timeframe: str) -> None:
         self._scheduler.add_job(
@@ -352,27 +424,59 @@ class LiveRunner:
             id=executor_id, args=[executor_id],
             replace_existing=True, misfire_grace_time=60)
 
+    def _add_retry(self, executor_id: str, retry: dict,
+                   now: datetime | None = None) -> None:
+        now = now or datetime.now(timezone.utc)
+        run_at = datetime.fromisoformat(retry["next_retry_at"])
+        if run_at <= now:
+            # 服务重启后，当前周期内已过期的补检立即恢复；跨周期由 start/状态机剔除。
+            run_at = now + timedelta(seconds=1)
+        self._scheduler.add_job(
+            tick, trigger=DateTrigger(run_date=run_at), id=f"{executor_id}:retry",
+            args=[executor_id], kwargs={"is_retry": True},
+            replace_existing=True, misfire_grace_time=60)
+
     def _remove_job(self, executor_id: str) -> None:
         if self._scheduler.get_job(executor_id):
             self._scheduler.remove_job(executor_id)
+
+    def _remove_retry(self, executor_id: str) -> None:
+        job_id = f"{executor_id}:retry"
+        if self._scheduler.get_job(job_id):
+            self._scheduler.remove_job(job_id)
 
     async def sync_executor(self, executor_id: str) -> None:
         """执行器状态变更后调用：running 则注册/重置任务，否则摘除。"""
         async with SessionLocal() as s:
             m = await s.get(ExecutorModel, executor_id)
-        if not m or m.status != "running":
-            self._remove_job(executor_id)
-        else:
+            if not m or m.status != "running":
+                self._remove_job(executor_id)
+                self._remove_retry(executor_id)
+                return
             self._add_job(m.id, m.timeframe)
+            retry = (m.state or {}).get("retry")
+            current_bar = retry_policy.closed_bar_open_at(
+                m.timeframe, datetime.now(timezone.utc)).isoformat()
+            if retry and retry.get("bar_open_time") == current_bar:
+                self._add_retry(m.id, retry)
+            else:
+                self._remove_retry(m.id)
+                if retry:
+                    state = json.loads(json.dumps(m.state or {}))
+                    state.pop("retry", None)
+                    m.state = state
+                    s.add(m)
+                    await s.commit()
 
     def jobs(self) -> list[dict]:
         return [{"executor_id": j.id,
                  "next_run": j.next_run_time.isoformat() if j.next_run_time else None}
-                for j in self._scheduler.get_jobs()]
+                for j in self._scheduler.get_jobs() if not j.id.endswith(":retry")]
 
     async def shutdown(self) -> None:
         if self._started:
             self._scheduler.shutdown(wait=False)
+            self._started = False
 
 
 runner = LiveRunner()

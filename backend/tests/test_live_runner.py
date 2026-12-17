@@ -52,7 +52,27 @@ def _sig(**kw):
     return ExecutorSignal(**base)
 
 
+def test_retry_policy():
+    from app.services import executor_retry as retry_policy
+
+    now = datetime(2026, 12, 18, 2, 0, tzinfo=timezone.utc)
+    assert retry_policy.closed_bar_open_at("1d", now) == datetime(
+        2026, 12, 17, 0, 0, tzinfo=timezone.utc)
+    assert retry_policy.closed_bar_open_at("1w", now) == datetime(
+        2026, 12, 7, 0, 0, tzinfo=timezone.utc)
+    first = retry_policy.build_retry_state(None, "1d", "network down", now)
+    assert first["bar_open_time"] == "2026-12-17T00:00:00+00:00"
+    assert first["next_retry_at"] == "2026-12-18T02:05:00+00:00"
+    assert first["failed_attempts"] == 1
+    second = retry_policy.build_retry_state(first, "1d", "still down", now)
+    assert second["failed_attempts"] == 2
+    assert second["last_error"] == "still down"
+    old = dict(first, bar_open_time="2026-12-16T00:00:00+00:00", failed_attempts=2)
+    assert retry_policy.build_retry_state(old, "1d", "new bar", now)["failed_attempts"] == 1
+
+
 def test_fire_time_alignment():
+    test_retry_policy()
     now = datetime(2026, 11, 22, 12, 0, 3, tzinfo=timezone.utc)
     t1m = lr.next_fire_after("1m", now)
     assert (t1m - now).total_seconds() == 60 - 3 + 5        # 下一分钟收盘 + 5s
@@ -144,6 +164,191 @@ async def _tick_state_machine():
         svc.compute_signal = orig
 
 
+async def _retry_state_machine():
+    """临时失败可补检；信号消失、周期变化和重复补检不得造成追单。"""
+    async with Session() as s:
+        m = await svc.create_executor(s, ExecutorCreate(symbol="ETHUSDT", equity_budget=1000))
+        eid = m.id
+        await svc.update_executor(s, eid, _upd_running())
+
+    orig = svc.compute_signal
+    calls = 0
+
+    async def flaky(s, executor_id):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("temporary market outage")
+        return _sig(entry_signal=1, suggested_qty=0.5, suggested_stop=99.0)
+
+    svc.compute_signal = flaky
+    try:
+        failed = await lr.tick(eid)
+        assert failed["action"] == "error" and failed["retry_at"] is not None
+        assert lr.runner._scheduler.get_job(f"{eid}:retry") is not None
+        async with Session() as s:
+            model = await svc.get_executor(s, eid)
+            assert model.state["retry"]["failed_attempts"] == 1
+
+        retried = await lr.tick(eid, is_retry=True)
+        assert retried["action"] == "open" and calls == 2
+        assert lr.runner._scheduler.get_job(f"{eid}:retry") is None
+        async with Session() as s:
+            model = await svc.get_executor(s, eid)
+            assert model.state.get("retry") is None
+            assert model.state["position"]["qty"] == 0.5
+            assert model.state["consecutive_failures"] == 0
+            logs = await svc.list_signals(s, eid)
+            assert logs[0]["detail"]["retry_attempt"] == 2
+            assert logs[0]["detail"]["retry_of"]
+
+        # 成功后的重复补检直接忽略，不再次调用信号或订单。
+        assert await lr.tick(eid, is_retry=True) is None
+        assert calls == 2
+    finally:
+        svc.compute_signal = orig
+
+    async with Session() as s:
+        m = await svc.create_executor(s, ExecutorCreate(symbol="SOLUSDT", equity_budget=1000))
+        stale_id = m.id
+        await svc.update_executor(s, stale_id, _upd_running())
+
+    stale_calls = 0
+
+    async def no_entry(s, executor_id):
+        nonlocal stale_calls
+        stale_calls += 1
+        if stale_calls <= 2:
+            raise RuntimeError("temporary")
+        return _sig()
+
+    svc.compute_signal = no_entry
+    try:
+        failed = await lr.tick(stale_id)
+        assert failed["retry_at"] is not None
+        async with Session() as s:
+            model = await svc.get_executor(s, stale_id)
+            state = dict(model.state)
+            state["retry"] = dict(state["retry"], bar_open_time="2000-01-01T00:00:00+00:00")
+            model.state = state
+            await s.commit()
+        assert await lr.tick(stale_id, is_retry=True) is None
+        async with Session() as s:
+            model = await svc.get_executor(s, stale_id)
+            assert model.state.get("retry") is None
+            assert model.state.get("position") is None
+
+        # 同周期重新失败，但补检时信号消失：正常 hold，不追单。
+        failed = await lr.tick(stale_id)
+        assert failed["retry_at"] is not None
+        retried = await lr.tick(stale_id, is_retry=True)
+        assert retried["action"] == "hold"
+        async with Session() as s:
+            model = await svc.get_executor(s, stale_id)
+            assert model.state.get("retry") is None
+            assert model.state.get("position") is None
+    finally:
+        svc.compute_signal = orig
+
+
+def test_retry_job_registration():
+    runner = lr.LiveRunner()
+    now = datetime.now(timezone.utc)
+    retry = lr.retry_policy.build_retry_state(None, "1d", "temporary", now)
+    runner._add_retry("executor-1", retry, now=now)
+    job = runner._scheduler.get_job("executor-1:retry")
+    assert job is not None
+    assert job.kwargs == {"is_retry": True}
+    assert job.trigger.run_date == datetime.fromisoformat(retry["next_retry_at"])
+    assert all(":retry" not in item["executor_id"] for item in runner.jobs())
+    runner._remove_retry("executor-1")
+    assert runner._scheduler.get_job("executor-1:retry") is None
+
+
+async def _retry_restart_recovery():
+    """重启恢复当前周期补检，清理跨周期状态；停止时移除全部任务。"""
+    from datetime import timedelta
+    from app.schemas import ExecutorUpdate
+
+    now = datetime.now(timezone.utc)
+    current_bar = lr.retry_policy.closed_bar_open_at("1d", now).isoformat()
+    valid = {"bar_open_time": current_bar,
+             "next_retry_at": (now - timedelta(seconds=1)).isoformat(),
+             "failed_attempts": 1, "last_error": "expired but current"}
+    stale = dict(valid, bar_open_time="2000-01-01T00:00:00+00:00")
+    async with Session() as s:
+        active = await svc.create_executor(s, ExecutorCreate(symbol="XRPUSDT", equity_budget=1000))
+        old = await svc.create_executor(s, ExecutorCreate(symbol="ADAUSDT", equity_budget=1000))
+        await svc.update_executor(s, active.id, _upd_running())
+        await svc.update_executor(s, old.id, _upd_running())
+        active.state = {"cash": 1000.0, "retry": valid}
+        old.state = {"cash": 1000.0, "retry": stale}
+        s.add(active)
+        s.add(old)
+        await s.commit()
+        active_id, old_id = active.id, old.id
+
+    runner = lr.LiveRunner()
+    await runner.start()
+    try:
+        job = runner._scheduler.get_job(f"{active_id}:retry")
+        assert job is not None and job.trigger.run_date > now
+        assert runner._scheduler.get_job(f"{old_id}:retry") is None
+        assert all(":retry" not in item["executor_id"] for item in runner.jobs())
+        async with Session() as s:
+            model = await svc.get_executor(s, old_id)
+            assert model.state.get("retry") is None
+
+        async with Session() as s:
+            await svc.update_executor(s, active_id, ExecutorUpdate(status="paused"))
+        await runner.sync_executor(active_id)
+        assert runner._scheduler.get_job(active_id) is None
+        assert runner._scheduler.get_job(f"{active_id}:retry") is None
+    finally:
+        await runner.shutdown()
+
+
+async def _retry_concurrent_main_task():
+    """主任务和补检同时到达时串行执行，最多开仓一次。"""
+    async with Session() as s:
+        model = await svc.create_executor(s, ExecutorCreate(symbol="BNBUSDT", equity_budget=1000))
+        eid = model.id
+        await svc.update_executor(s, eid, _upd_running())
+        retry = lr.retry_policy.build_retry_state(None, "1d", "temporary", datetime.now(timezone.utc))
+        model.state = {"cash": 1000.0, "retry": retry}
+        s.add(model)
+        await s.commit()
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+    orig = svc.compute_signal
+
+    async def blocking(s, executor_id):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        await release.wait()
+        return _sig(entry_signal=1, suggested_qty=0.5, suggested_stop=99.0)
+
+    svc.compute_signal = blocking
+    try:
+        main = asyncio.create_task(lr.tick(eid))
+        await entered.wait()
+        retry = asyncio.create_task(lr.tick(eid, is_retry=True))
+        await asyncio.sleep(0)
+        release.set()
+        results = await asyncio.gather(main, retry)
+        assert sum(1 for r in results if r and r["action"] == "open") == 1
+        assert calls == 1
+        async with Session() as s:
+            model = await svc.get_executor(s, eid)
+            assert model.state["position"]["qty"] == 0.5
+            assert model.state.get("retry") is None
+    finally:
+        svc.compute_signal = orig
+
+
 def _upd_running():
     from app.schemas import ExecutorUpdate
     return ExecutorUpdate(status="running")
@@ -156,7 +361,11 @@ def _async(v):
 
 async def _main():
     test_fire_time_alignment()
+    test_retry_job_registration()
     await _tick_state_machine()
+    await _retry_state_machine()
+    await _retry_restart_recovery()
+    await _retry_concurrent_main_task()
     print("live runner tests passed")
 
 

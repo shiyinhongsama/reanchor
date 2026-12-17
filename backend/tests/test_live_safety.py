@@ -147,7 +147,9 @@ async def test_existing_exchange_position_blocks_open():
         _signal(entry_signal=1, suggested_qty=0.5, suggested_stop=99.0),
         {"exchange_position": {"side": 1, "qty": 0.5, "entry_px": 100.0}})
     assert result["action"] == "protection_error", result
+    assert result["retry_at"] is None, "保护异常不得生成自动补检"
     assert model.status == "paused"
+    assert model.state.get("retry") is None
     assert fake.open_calls == 0, "本地空仓但交易所有持仓时不得继续开仓"
     print("existing exchange position blocks open passed")
 
