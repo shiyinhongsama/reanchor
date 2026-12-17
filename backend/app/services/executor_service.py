@@ -232,6 +232,25 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     last_open_ms = int(bars["open_time"].iloc[-1].timestamp() * 1000)
     if last_open_ms + eff_tf_ms > now_ms:
         bars = bars.iloc[:-1].reset_index(drop=True)
+    if not len(bars):
+        raise ValueError("没有已收盘 K 线，无法计算信号")
+
+    # 原生周期的最后一根必须正好是最近应当收盘的 bar；交易所短暂返回旧行情时
+    # 明确失败，禁止 live_runner 按陈旧信号开平仓。2d 为重采样标签，另行跳过该校验。
+    last_open_ms = int(bars["open_time"].iloc[-1].timestamp() * 1000)
+    if fetch_tf == m.timeframe:
+        if m.timeframe == "1w":
+            now = pd.Timestamp(now_ms, unit="ms", tz="UTC")
+            current_open = (now - pd.Timedelta(days=int(now.weekday()))).normalize()
+            expected_open_ms = int((current_open - pd.Timedelta(weeks=1)).timestamp() * 1000)
+        else:
+            expected_open_ms = (now_ms // eff_tf_ms - 1) * eff_tf_ms
+        if last_open_ms != expected_open_ms:
+            actual = pd.Timestamp(last_open_ms, unit="ms", tz="UTC").isoformat()
+            expected = pd.Timestamp(expected_open_ms, unit="ms", tz="UTC").isoformat()
+            raise ValueError(
+                f"行情未更新：{m.symbol} {m.timeframe} 最近已收盘 K 线开盘时间应为 "
+                f"{expected}，实际为 {actual}；本次不生成交易信号")
 
     strat = strat_cls()
     sp = StrategyParams(params)

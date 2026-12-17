@@ -232,7 +232,9 @@ class CcxtGateAdapter:
             if "POSITION_NOT_FOUND" in str(e):
                 return None
             raise
-        size = int(r.get("size") or 0)
+        # Gate 持仓 size 可能是小数字符串（如 ETH 的 "284.5"）；保留原始精度，
+        # 不能用 int() 强转，也不能 int(float()) 截断真实持仓。
+        size = float(r.get("size") or 0)
         if size == 0:
             return None
         quanto = (await self._contract_meta(symbol))["quanto"]
@@ -263,7 +265,8 @@ class CcxtGateAdapter:
         unrealised = number(account, "unrealised_pnl")
         positions = []
         for row in rows or []:
-            size = int(row.get("size") or 0)
+            # 与 get_position 一致：Gate 可能返回小数张数，展示时不得取整或截断。
+            size = float(row.get("size") or 0)
             if size == 0:
                 continue
             positions.append({

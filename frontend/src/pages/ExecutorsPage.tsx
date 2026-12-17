@@ -325,6 +325,7 @@ export default function ExecutorsPage() {
   const [jobs, setJobs] = useState<SchedulerJob[]>([]);
   const [current, setCurrent] = useState<Executor | null>(null);
   const [signal, setSignal] = useState<ExecutorSignal | null>(null);
+  const [signalError, setSignalError] = useState<string | null>(null);
   const [logs, setLogs] = useState<SignalLog[]>([]);
   const [equityPts, setEquityPts] = useState<{ t: string; equity: number; cash: number; unrealized: number }[]>([]);
   const [bars, setBars] = useState<ExecutorBar[]>([]);
@@ -405,6 +406,7 @@ export default function ExecutorsPage() {
     seenAtOpen.current[ex.id] = seenSignals.get()[ex.id] ?? 0;
     setCurrent(ex);
     setSignal(null);
+    setSignalError(null);
     setBars([]);
     try {
       const lg = await api.executorSignals(ex.id);
@@ -463,10 +465,14 @@ export default function ExecutorsPage() {
   const fetchSignal = async () => {
     if (!current) return;
     setSignalBusy(true);
+    setSignal(null);
+    setSignalError(null);
     try {
       setSignal(await api.executorSignal(current.id));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      setSignalError(message);
+      toast.error(message);
     } finally {
       setSignalBusy(false);
     }
@@ -736,8 +742,13 @@ export default function ExecutorsPage() {
                       </>}
                       {signal.explain && <ExplainCard explain={signal.explain} />}
                       <div className="col-span-2 text-[10px] text-muted-foreground">
-                        基于 {ts(signal.as_of)} 已收盘 bar · {signal.note}
+                        K 线开盘时间 {ts(signal.as_of)}（UTC）· 已收盘 · {signal.note}
                       </div>
+                    </div>
+                  ) : signalError ? (
+                    <div role="alert" className="flex h-20 flex-col items-center justify-center gap-1 border border-dashed border-warn/60 px-3 text-center text-[11px] text-warn">
+                      <span>本次刷新失败：{signalError}</span>
+                      <span className="text-[10px] text-muted-foreground">旧结果已清除，请稍后重试或查看信号流水中的错误详情</span>
                     </div>
                   ) : (
                     <div className="flex h-20 items-center justify-center border border-dashed border-border text-[11px] text-muted-foreground">

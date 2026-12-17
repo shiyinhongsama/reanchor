@@ -207,6 +207,17 @@ def test_set_stop_requires_readback_confirmation():
     print("stop readback confirmation tests passed")
 
 
+def test_fractional_position_size():
+    """Gate 可能返回小数字符串形式的合约持仓；读取时必须保留真实数量。"""
+    fake = FakeEx(position={"size": "284.5", "entry_price": "3000"})
+    a = _adapter(fake)
+    pos = asyncio.run(a.get_position("ETHUSDT"))
+    assert pos["side"] == 1
+    assert abs(pos["qty"] - 0.02845) < 1e-12, pos
+    assert pos["entry_px"] == 3000.0
+    print("fractional position size tests passed")
+
+
 def test_position_not_found():
     class NotFoundEx(FakeEx):
         async def privateFuturesGetSettlePositionsContract(self, params):
@@ -233,5 +244,6 @@ if __name__ == "__main__":
     test_close_reduce_only()
     test_set_stop_replace_semantics()
     test_set_stop_requires_readback_confirmation()
+    test_fractional_position_size()
     test_position_not_found()
     print("real orders tests passed")

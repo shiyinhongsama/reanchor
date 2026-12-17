@@ -43,6 +43,15 @@ class FakeAdapter:
     async def close(self): pass
 
 
+class StaleAdapter(FakeAdapter):
+    """最近一根日线停留在前天，模拟交易所返回陈旧行情。"""
+
+    async def klines(self, symbol, timeframe, since_ms=None, until_ms=None):
+        bars = await super().klines(symbol, timeframe, since_ms, until_ms)
+        bars["open_time"] = bars["open_time"] - pd.Timedelta(days=2)
+        return bars
+
+
 def test_timeframe_table():
     assert "1m" in SUPPORTED and "2d" in SUPPORTED and "1d" in SUPPORTED
     assert svc.TIMEFRAMES["2d"][0] == "1d"          # 非原生周期由 1d 重采样
@@ -115,6 +124,20 @@ async def _signal(eid):
         pass  # 进程结束即还原，无需手动恢复
 
 
+async def _stale_signal_rejected(eid):
+    """陈旧行情必须报错，不得把旧 K 线当成当前交易信号。"""
+    import app.infrastructure.exchange.ccxt_gate as gate_mod
+    gate_mod.CcxtGateAdapter = StaleAdapter
+    svc.SessionLocal = Session
+    await svc.bars_service.clear_cache(Session, symbol="ETHUSDT", timeframe="1d")
+    async with Session() as s:
+        try:
+            await svc.compute_signal(s, eid)
+            raise AssertionError("陈旧行情未被拒绝")
+        except ValueError as e:
+            assert "行情未更新" in str(e), str(e)
+
+
 async def _permanent_delete():
     """永久删除仅限 stopped，并清理本地历史；不触碰任何交易所资源。"""
     from app.infrastructure.models import EquitySnapshotModel, SignalLogModel
@@ -145,6 +168,7 @@ async def _main():
     test_timeframe_table()
     eid = await _crud()
     await _signal(eid)
+    await _stale_signal_rejected(eid)
     await _equity_mode()
     await _permanent_delete()
     print("executor tests passed")

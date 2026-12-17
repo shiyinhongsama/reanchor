@@ -24,7 +24,7 @@ class FakeEx:
             {"contract": "BTC_USDT", "size": 100, "entry_price": "90000",
              "mark_price": "91000", "unrealised_pnl": "12.5", "leverage": "3",
              "liq_price": "60000", "margin": "300", "value": "910"},
-            {"contract": "ETH_USDT", "size": -20, "entry_price": "3000",
+            {"contract": "ETH_USDT", "size": "-284.5", "entry_price": "3000",
              "mark_price": "2950", "unrealised_pnl": "1.5", "leverage": "0",
              "cross_leverage_limit": "5", "liq_price": "0", "margin": "120", "value": "59"},
             {"contract": "SOL_USDT", "size": 0},
@@ -53,7 +53,7 @@ async def _adapter_snapshot():
     assert long["mark_price"] == 91000.0 and long["unrealised_pnl"] == 12.5
     assert long["leverage"] == 3.0 and long["liq_price"] == 60000.0
     assert short["contract"] == "ETH_USDT" and short["side"] == "short"
-    assert short["size"] == -20 and short["leverage"] == 0.0
+    assert short["size"] == -284.5 and short["leverage"] == 0.0
     assert short["cross_leverage_limit"] == 5.0
     # account_pct 定仓也使用含浮盈权益，不能只读钱包 total。
     assert await adapter.get_equity() == 1050.25
