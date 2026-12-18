@@ -6,7 +6,7 @@ from ...core.config import get_settings
 from ...domain.timeframes import timeframe_ms
 from ...infrastructure.db import SessionLocal, get_session
 from ...infrastructure.exchange.ccxt_gate import CcxtGateAdapter
-from ...services import bars_service
+from ...services import bars_service, protection_watch
 from ...schemas import ExecutorCreate, ExecutorOut, ExecutorSignal, ExecutorUpdate
 from ...services import executor_service as svc
 from ...services import execution_trade_service as trade_svc
@@ -30,6 +30,7 @@ async def list_executors(session: AsyncSession = Depends(get_session)):
     out = []
     for r in rows:
         o = ExecutorOut.model_validate(r)
+        o.protection = protection_watch.snapshot(r)
         o.latest_signal = signals.get(r.id)
         out.append(o)
     return out
@@ -40,7 +41,9 @@ async def get_executor(executor_id: str, session: AsyncSession = Depends(get_ses
     m = await svc.get_executor(session, executor_id)
     if not m:
         raise HTTPException(404, "executor not found")
-    return m
+    out = ExecutorOut.model_validate(m)
+    out.protection = protection_watch.snapshot(m)
+    return out
 
 
 @router.patch("/{executor_id}", response_model=ExecutorOut)

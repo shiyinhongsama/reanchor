@@ -247,7 +247,23 @@ export interface ExecutorBar {
   ma_offset?: number | null;
 }
 
+export interface Sizing {
+  account: number | null; fraction: number | null; basis: number; risk: number;
+  vt: number; distance: number; cap: number; price: number; atr: number; mult: number;
+  suggested: number; qty: number; fill: number; notional: number;
+  contracts: number | null; quanto: number | null;
+}
+
+export interface Protection {
+  status: "verified" | "missing" | "unknown" | "stale" | "mismatch";
+  checked_at: string;
+  stop_id?: string; trigger?: number; covered?: number; contracts?: number;
+  mode?: string; leverage?: number; leverage_warning?: boolean;
+  equity?: number | null; allocated?: number | null; margin?: number; value?: number;
+}
+
 export interface Executor {
+  protection?: Protection | null;
   id: string;
   name: string;
   strategy_name: string;
@@ -262,7 +278,7 @@ export interface Executor {
   max_leverage: number;
   status: "running" | "paused" | "stopped";
   state: {
-    position?: { side: number; qty: number; entry_px?: number | null; entry_stop: number; current_stop: number; entry_bar: string; aligned_bars?: number } | null;
+    position?: { sizing?: Sizing; side: number; qty: number; entry_px?: number | null; entry_stop: number; current_stop: number; entry_bar: string; aligned_bars?: number } | null;
     cash?: number;
     last_equity?: number;
     consecutive_failures?: number;

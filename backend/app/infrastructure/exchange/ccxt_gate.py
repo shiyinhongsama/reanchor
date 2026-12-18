@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from decimal import Decimal
 import time
 
 import ccxt.async_support as ccxt
@@ -39,6 +40,14 @@ def gate_contract(symbol: str) -> str:
     return normalize_symbol(symbol).split(":")[0].replace("/", "_")
 
 
+def _margin_settings(row: dict) -> tuple[str, float]:
+    """Gate 新版字段优先，兼容旧版 leverage=0 表示全仓。"""
+    legacy = float(row.get("leverage") or 0)
+    mode = row.get("pos_margin_mode") or ("isolated" if legacy else "cross")
+    fallback = row.get("cross_leverage_limit") if mode == "cross" else legacy
+    return mode, float(row.get("lever") or fallback or 0)
+
+
 class CcxtGateAdapter:
     name = "gate"
     _COLS = ["open_time", "open", "high", "low", "close", "volume"]
@@ -49,6 +58,7 @@ class CcxtGateAdapter:
             "apiKey": api_key,
             "secret": api_secret,
             "options": {"defaultType": "swap"},
+            "headers": {"X-Gate-Size-Decimal": "1"},
             "enableRateLimit": True,
             "timeout": 30_000,          # 国内直连 gate 延迟偏高，默认 10s 容易超时
         })
@@ -114,9 +124,18 @@ class CcxtGateAdapter:
         info = await self._ex.publicFuturesGetSettleContractsContract(
             {"settle": "usdt", "contract": gate_contract(symbol)})
         quanto = float(info.get("quanto_multiplier") or 0)
-        if quanto <= 0:
+        if not math.isfinite(quanto) or quanto <= 0:
             raise ValueError(f"无法获取 {symbol} 的合约乘子")
-        return {"quanto": quanto}
+        step = Decimal(str(info.get("order_size_min") or 1))
+        if not step.is_finite() or step <= 0:
+            raise ValueError("无效合约最小数量")
+        return {"quanto": quanto, "minimum": step,
+                "decimal": info.get("enable_decimal", step < 1) is True}
+
+    @staticmethod
+    def _wire_size(size: Decimal) -> int | str:
+        # Gate 小数张按十进制字符串传输，平仓与止损直接沿用真实持仓张数。
+        return int(size) if size == int(size) else format(size, "f")
 
     @staticmethod
     def _to_contracts(qty: float, quanto: float) -> int:
@@ -139,39 +158,48 @@ class CcxtGateAdapter:
         if not self.api_key:
             raise PermissionError("未配置 Gate.io API key，仅支持 dry_run")
         contract = gate_contract(symbol)
-        meta = await self._contract_meta(symbol)
-        quanto = meta["quanto"]
-
         if side == "close":
             pos = await self.get_position(symbol)   # 以交易所实际持仓为准
             if not pos:
                 return {"symbol": contract, "side": side, "dry_run": False,
                         "status": "no_position"}
-            size = self._to_contracts(float(pos["qty"]), quanto)
-            size = -size if pos["side"] > 0 else size   # 平多=负 size，平空=正
+            quanto = pos["quanto"]
+            size = self._wire_size(-Decimal(str(pos["contracts"])))   # 平多=负 size，平空=正
             body = {"contract": contract, "size": size, "price": "0",
                     "tif": "ioc", "reduce_only": True}
         else:
             if side not in ("long", "short"):
                 raise ValueError(f"非法 side: {side}")
-            size = self._to_contracts(qty, quanto)
+            meta = await self._contract_meta(symbol)
+            quanto = meta["quanto"]
+            if meta["decimal"]:
+                step = meta["minimum"]
+                size = (Decimal(str(qty)) // (Decimal(str(quanto)) * step)) * step
+                if size < step:
+                    raise ValueError("数量小于最小合约单位")
+            else:
+                size = Decimal(self._to_contracts(qty, quanto))
+                if size < meta["minimum"]:
+                    raise ValueError("数量小于最小合约单位")
             # 杠杆硬顶按实际下单张数计算，不能用取整前偏小的数量绕过限制。
             from ...core.config import get_settings
             max_lev = float(get_settings().live_max_leverage)
             equity = await self.get_equity()
             if equity <= 0:
                 raise PermissionError(f"拒单：账户权益 {equity:.2f} USDT 必须大于 0")
-            notional = size * quanto * await self._last_price(symbol)
+            notional = float(size) * quanto * await self._last_price(symbol)
+            if not all(math.isfinite(v) and v > 0 for v in (equity, max_lev, notional)):
+                raise PermissionError("拒单：无效权益、杠杆或名义价值")
             if notional > equity * max_lev:
                 raise PermissionError(
                     f"拒单：名义价值 {notional:.0f} USDT 超过权益 {equity:.0f} × {max_lev}x 杠杆硬顶")
-            body = {"contract": contract, "size": size if side == "long" else -size,
+            body = {"contract": contract, "size": self._wire_size(size if side == "long" else -size),
                     "price": "0", "tif": "ioc"}       # price=0 + ioc = 市价单
 
         r = await self._ex.privateFuturesPostSettleOrders({"settle": "usdt", **body})
         fill = float(r.get("fill_price") or 0) or None
         return {"id": r.get("id"), "symbol": contract, "side": side,
-                "size": body["size"], "qty": abs(body["size"]) * quanto,
+                "size": body["size"], "qty": abs(float(body["size"])) * quanto,
                 "fill_price": fill, "status": r.get("status"), "dry_run": False}
 
     async def set_stop(self, symbol: str, stop_px: float, *,
@@ -185,8 +213,7 @@ class CcxtGateAdapter:
         if not pos:
             return {"symbol": gate_contract(symbol), "dry_run": False, "status": "no_position"}
         contract = gate_contract(symbol)
-        quanto = (await self._contract_meta(symbol))["quanto"]
-        size = self._to_contracts(float(pos["qty"]), quanto)
+        size = self._wire_size(-Decimal(str(pos["contracts"])))
 
         existing = await self._ex.privateFuturesGetSettlePriceOrders(
             {"settle": "usdt", "contract": contract, "status": "open"})
@@ -194,7 +221,7 @@ class CcxtGateAdapter:
         body = {
             # 多单止损：价格 ≤ stop 触发，卖出平仓；空单反之。price_type=0 最新成交价，
             # 与回测引擎的 high/low 触价口径一致
-            "initial": {"contract": contract, "size": -size if long else size,
+            "initial": {"contract": contract, "size": size,
                         "price": "0", "tif": "ioc", "reduce_only": True},
             "trigger": {"strategy_type": 0, "price_type": 0,
                         "price": str(stop_px), "rule": 2 if long else 1},
@@ -208,8 +235,8 @@ class CcxtGateAdapter:
             {"settle": "usdt", "contract": contract, "status": "open"})
         matched = next((o for o in open_orders or [] if str(o.get("id")) == str(order_id)), None)
         actual_px = ((matched or {}).get("trigger") or {}).get("price")
-        if matched is None or actual_px is None or not math.isclose(
-                float(actual_px), float(stop_px), rel_tol=1e-9, abs_tol=1e-8):
+        if not order_id or not matched or not self.matches_stop(
+                matched, contract, pos["contracts"], stop_px, require_reduce=False):
             raise RuntimeError(f"止损委托未确认：id={order_id} stop={stop_px} readback={actual_px}")
 
         cancelled = 0
@@ -222,6 +249,29 @@ class CcxtGateAdapter:
         return {"id": order_id, "symbol": contract, "stop_px": stop_px,
                 "cancelled": cancelled, "status": "open", "dry_run": False,
                 "verified": True}
+
+    @staticmethod
+    def matches_stop(order, contract, contracts, stop_px, *, require_reduce=True):
+        initial, trigger = order.get("initial") or {}, order.get("trigger") or {}
+        reduce = initial.get("is_reduce_only", initial.get("reduce_only"))
+        try:
+            return bool(order.get("id") and order.get("status") == "open"
+                        and initial.get("contract") == contract
+                        and (reduce is True or (reduce is None and not require_reduce))
+                        and Decimal(str(initial["size"])) == -Decimal(str(contracts))
+                        and float(initial["price"]) == 0 and initial["tif"] == "ioc"
+                        and int(trigger["rule"]) == (2 if contracts > 0 else 1)
+                        and int(trigger["strategy_type"]) == int(trigger["price_type"]) == 0
+                        and math.isclose(float(trigger["price"]), float(stop_px),
+                                         rel_tol=1e-9, abs_tol=1e-8))
+        except (KeyError, ArithmeticError, TypeError, ValueError):
+            return False
+
+    async def find_stop(self, symbol, contracts, stop_px):
+        contract = gate_contract(symbol)
+        orders = await self._ex.privateFuturesGetSettlePriceOrders(
+            {"settle": "usdt", "contract": contract, "status": "open"})
+        return next((o for o in orders if self.matches_stop(o, contract, contracts, stop_px)), None)
 
     async def get_position(self, symbol: str) -> dict | None:
         # 裸私有接口（同决策 #12：避开 fetch_position 隐式 load_markets 的全量拉取）
@@ -238,7 +288,12 @@ class CcxtGateAdapter:
         if size == 0:
             return None
         quanto = (await self._contract_meta(symbol))["quanto"]
-        return {"side": 1 if size > 0 else -1,          # Gate：正 size=多，负=空
+        mode, leverage = _margin_settings(r)
+        return {"contracts": size, "quanto": quanto, "mode": mode,
+                "leverage": leverage,
+                "margin": float(r.get("initial_margin") or r.get("margin") or 0),
+                "value": abs(float(r.get("value") or 0)),
+                "side": 1 if size > 0 else -1,          # Gate：正 size=多，负=空
                 "qty": abs(size) * quanto,
                 "entry_px": float(r.get("entry_price") or 0)}
 
@@ -269,6 +324,7 @@ class CcxtGateAdapter:
             size = float(row.get("size") or 0)
             if size == 0:
                 continue
+            mode, leverage = _margin_settings(row)
             positions.append({
                 "contract": row.get("contract") or "",
                 "side": "long" if size > 0 else "short",
@@ -276,10 +332,10 @@ class CcxtGateAdapter:
                 "entry_price": number(row, "entry_price"),
                 "mark_price": number(row, "mark_price"),
                 "unrealised_pnl": number(row, "unrealised_pnl"),
-                "leverage": number(row, "leverage"),
-                "cross_leverage_limit": number(row, "cross_leverage_limit"),
+                "leverage": 0.0 if mode == "cross" else leverage,
+                "cross_leverage_limit": leverage if mode == "cross" else 0.0,
                 "liq_price": number(row, "liq_price"),
-                "margin": number(row, "margin"),
+                "margin": number(row, "initial_margin" if row.get("initial_margin") is not None else "margin"),
                 "value": number(row, "value"),
             })
         return {

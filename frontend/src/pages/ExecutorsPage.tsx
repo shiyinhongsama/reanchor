@@ -3,12 +3,13 @@ import { toast } from "sonner";
 import { Check, Pause, Play, Plus, RefreshCw, Square, Trash2, X } from "lucide-react";
 import {
   api, seenSignals, TIMEFRAMES,
-  type Executor, type ExecutorBar, type ExecutorSignal, type MarketEnv, type MarketOverview, type SchedulerJob, type SignalExplain, type SignalLog, type StrategyInfo,
+  type Executor, type Sizing, type ExecutorBar, type ExecutorSignal, type MarketEnv, type MarketOverview, type SchedulerJob, type SignalExplain, type SignalLog, type StrategyInfo,
 } from "@/lib/api";
 import { num, pct, pnlClass, px, ts } from "@/lib/format";
 import EquityChart from "@/components/EquityChart";
 import CandleChart, { type TradeMarker } from "@/components/CandleChart";
 import ExecutorTradeTabs from "@/components/ExecutorTradeTabs";
+import ProtectionPanel, { SizingDetails } from "@/components/ProtectionPanel";
 import Metric from "@/components/Metric";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -215,7 +216,7 @@ function CreateExecutorDialog({ strategies, onCreated }: { strategies: StrategyI
                 onChange={(e) => setForm({ ...form, risk_pct: +e.target.value })} className="h-8 text-xs" />
             </div>
             <div>
-              <Label className="text-[10px] text-muted-foreground">VT / 杠杆上限</Label>
+              <Label className="text-[10px] text-muted-foreground">VT / 策略敞口上限（不修改 Gate 杠杆）</Label>
               <div className="flex gap-1">
                 <Input type="number" step={0.05} value={form.vol_target}
                   onChange={(e) => setForm({ ...form, vol_target: +e.target.value })} className="h-8 text-xs" />
@@ -346,6 +347,10 @@ export default function ExecutorsPage() {
       // 抽屉开着时同步最新状态（持仓/权益/状态机），不打断用户查看
       setCurrent((cur) => (cur ? ex.find((e) => e.id === cur.id) ?? cur : cur));
     } catch {
+      const stale = (e: Executor): Executor => e.protection
+        ? { ...e, protection: { status: "stale", checked_at: e.protection.checked_at } } : e;
+      setExecutors((rows) => rows.map(stale));
+      setCurrent((cur) => cur && stale(cur));
       if (!silent) toast.error("无法连接后端");
     }
   }, []);
@@ -581,6 +586,7 @@ export default function ExecutorsPage() {
                       </TableCell>
                       <TableCell className="py-2 text-[11px] font-medium">
                         {ex.name}
+                        <ProtectionPanel ex={ex} compact />
                         {unread && (
                           <span className="ml-2 inline-flex items-center gap-1 text-[10px] text-primary" title={`新信号：${latestAction}`}>
                             <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />{latestAction}
@@ -591,7 +597,7 @@ export default function ExecutorsPage() {
                       <TableCell className="py-2 text-[11px] text-muted-foreground">{ex.timeframe}</TableCell>
                       <TableCell className="num py-2 text-right text-[11px]">{pct(ex.risk_frac, 1).replace("+", "")}</TableCell>
                       <TableCell className="num py-2 text-right text-[11px]">
-                        {ex.equity_mode === "account_pct" ? `账户×${Math.round(ex.equity_pct * 100)}%` : num(ex.equity_budget, 0)}
+                        {ex.equity_mode === "account_pct" ? `账户×${num(ex.equity_pct * 100, 1)}%` : num(ex.equity_budget, 0)}
                       </TableCell>
                       <TableCell className="num py-2 text-right text-[11px]">
                         {ex.state?.last_equity != null ? (() => {
@@ -638,10 +644,11 @@ export default function ExecutorsPage() {
                       </div>
                       <span className="flex shrink-0 items-center gap-1.5 text-[10px]"><span className={st.cls} />{st.label}</span>
                     </div>
+                    <ProtectionPanel ex={ex} compact />
                     {unread && <div className="flex items-center gap-1 text-[10px] text-primary"><span className="h-1.5 w-1.5 rounded-full bg-primary" />新信号：{latestAction}</div>}
                     <div className="grid grid-cols-2 gap-x-3 gap-y-3 text-[11px]">
                       <div><div className="section-label">风险</div><div className="num mt-1">{pct(ex.risk_frac, 1).replace("+", "")}</div></div>
-                      <div><div className="section-label">预算</div><div className="num mt-1">{ex.equity_mode === "account_pct" ? `账户×${Math.round(ex.equity_pct * 100)}%` : num(ex.equity_budget, 0)}</div></div>
+                      <div><div className="section-label">预算</div><div className="num mt-1">{ex.equity_mode === "account_pct" ? `账户×${num(ex.equity_pct * 100, 1)}%` : num(ex.equity_budget, 0)}</div></div>
                       <div><div className="section-label">账面权益</div><div className={`num mt-1 ${pnlClass(pnlR)}`}>{ex.state?.last_equity != null ? `${num(ex.state.last_equity, 1)} · ${pct(pnlR, 1)}` : "—"}</div></div>
                       <div><div className="section-label">持仓</div><div className={`num mt-1 ${pos ? (pos.side > 0 ? "text-up" : "text-down") : "text-muted-foreground"}`}>{pos ? `${pos.side > 0 ? "多" : "空"} ${num(pos.qty, 4)}` : "空仓"}</div></div>
                       <div><div className="section-label">环境</div><div className={`mt-1 text-[10px] ${hint?.cls ?? "text-muted-foreground"}`}>{hint?.label ?? "—"}</div></div>
@@ -676,12 +683,13 @@ export default function ExecutorsPage() {
                   <div className="border border-border p-2"><div className="section-label">品种/周期</div>
                     <div className="mt-1 font-mono">{current.symbol} · {current.timeframe}</div></div>
                   <div className="border border-border p-2"><div className="section-label">风险/预算</div>
-                    <div className="num mt-1">{pct(current.risk_frac, 1).replace("+", "")} · {current.equity_mode === "account_pct" ? `账户×${Math.round(current.equity_pct * 100)}%` : `${num(current.equity_budget, 0)}U`}</div></div>
+                    <div className="num mt-1">{pct(current.risk_frac, 1).replace("+", "")} · {current.equity_mode === "account_pct" ? `账户×${num(current.equity_pct * 100, 1)}%` : `${num(current.equity_budget, 0)}U`}</div></div>
                 </div>
 
-                {/* 账面权益：dry-run 记账曲线 */}
+                <ProtectionPanel ex={current} />
+                {current.state.position && <SizingDetails data={current.state.position.sizing} />}
                 <div>
-                  <div className="section-label mb-2">账面权益（DRY-RUN）</div>
+                  <div className="section-label mb-2">本地账面权益 · 初始 {num(current.equity_budget)} U</div>
                   {equityPts.length > 0 ? (() => {
                     const latest = equityPts[equityPts.length - 1];
                     const pnl = latest.equity - current.equity_budget;
@@ -711,12 +719,12 @@ export default function ExecutorsPage() {
 
                 {current.state?.position && (
                   <div className="border border-border bg-panel p-3">
-                    <div className="section-label mb-2">当前持仓</div>
+                    <div className="section-label mb-2">本地持仓</div>
                     <div className="grid grid-cols-3 gap-2 text-[11px]">
                       <div>方向 <span className={current.state.position.side > 0 ? "text-up" : "text-down"}>
                         {current.state.position.side > 0 ? "多" : "空"}</span></div>
                       <div>数量 <span className="num">{num(current.state.position.qty, 4)}</span></div>
-                      <div>止损 <span className="num">{px(current.state.position.current_stop)}</span></div>
+                      <div>目标止损 <span className="num">{px(current.state.position.current_stop)}</span></div>
                     </div>
                   </div>
                 )}
@@ -823,6 +831,7 @@ export default function ExecutorsPage() {
                                       <div className="text-[10px] text-warn">{err}</div>
                                     ) : (
                                       <div className="space-y-1.5">
+                                        <SizingDetails data={lg.detail?.sizing as Sizing | undefined} />
                                         {ex?.reason && <div className="text-[10px]">{ex.reason}</div>}
                                         <div className="num flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-muted-foreground">
                                           {typeof lg.detail?.close === "number" && <span>收盘 {px(lg.detail.close)}</span>}

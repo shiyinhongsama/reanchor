@@ -225,6 +225,7 @@ class ExecutorOut(BaseModel):
     max_leverage: float
     status: str
     state: dict
+    protection: dict | None = None
     latest_signal: dict | None = None   # {id, action, bar_time}，列表页未读高亮用
     created_at: datetime
     updated_at: datetime
@@ -234,6 +235,7 @@ class ExecutorOut(BaseModel):
 
 class ExecutorSignal(BaseModel):
     """执行器当前 dry-run 信号快照：基于最近一根已收盘 K 线。"""
+    sizing: dict = Field(default_factory=dict)
     executor_id: str
     symbol: str
     timeframe: str

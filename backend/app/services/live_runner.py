@@ -23,6 +23,7 @@ from ..domain.sizing import ReanchorStop
 from ..domain.timeframes import timeframe_ms
 from ..infrastructure.db import SessionLocal
 from ..infrastructure.models import EquitySnapshotModel, ExecutorModel, SignalLogModel
+from . import protection_watch
 from . import executor_retry as retry_policy
 from . import executor_service as svc
 from . import execution_trade_service as trade_svc
@@ -294,6 +295,11 @@ async def _tick_unlocked(executor_id: str, is_retry: bool = False) -> dict | Non
                     "entry_bar": sig.as_of.isoformat(),
                     "aligned_bars": 1,   # 入场信号本身要求斜率同向，与回测引擎对齐
                 }
+                sizing = {**getattr(sig, "sizing", {}), "suggested": sig.suggested_qty,
+                          "qty": qty, "fill": entry_px, "notional": qty * entry_px if entry_px else None,
+                          "contracts": abs(actual["contracts"]) if not dry and "contracts" in actual else None,
+                          "quanto": actual.get("quanto") if not dry else None}
+                state["position"]["sizing"] = sizing
                 if entry_px:
                     # 先持久化已确认持仓，再写成交记录，避免账本异常导致下个 tick 重复开仓。
                     m.state = json.loads(json.dumps(state))
@@ -344,6 +350,8 @@ async def _tick_unlocked(executor_id: str, is_retry: bool = False) -> dict | Non
                 unrealized=round(unreal, 4),
                 close=float(sig.close) if sig.close else None))
             detail = {"close": sig.close, "dry_run": dry, "explain": sig.explain}
+            if action == "open":
+                detail["sizing"] = sizing
             if is_retry and retry_context:
                 detail["retry_attempt"] = int(retry_context["failed_attempts"]) + 1
                 detail["retry_of"] = retry_context["bar_open_time"]
@@ -412,6 +420,10 @@ class LiveRunner:
                     dirty = True
             if dirty:
                 await s.commit()
+        self._scheduler.add_job(
+            protection_watch.poll, "interval", seconds=60, args=[SessionLocal],
+            id="protection-watch", next_run_time=now + timedelta(seconds=1),
+            max_instances=1, coalesce=True, replace_existing=True)
         self._scheduler.start()
         self._started = True
         log.info("live runner started, %d executor jobs", len(self.jobs()))
@@ -471,7 +483,7 @@ class LiveRunner:
     def jobs(self) -> list[dict]:
         return [{"executor_id": j.id,
                  "next_run": j.next_run_time.isoformat() if j.next_run_time else None}
-                for j in self._scheduler.get_jobs() if not j.id.endswith(":retry")]
+                for j in self._scheduler.get_jobs() if j.id != "protection-watch" and not j.id.endswith(":retry")]
 
     async def shutdown(self) -> None:
         if self._started:

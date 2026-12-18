@@ -9,7 +9,7 @@ from app.domain.strategy import StrategyParams
 from app.services.backtest_engine import BacktestEngine, CostModel
 from app.strategies.ema_pullback_v1 import EmaPullbackV1
 
-WORKSPACE = Path(__file__).resolve().parents[3]   # reanchor 的上级（研究工作区）
+WORKSPACE = Path(__file__).resolve().parents[2] / "docs/research/data"
 
 
 def _daily_bars() -> pd.DataFrame:
