@@ -34,11 +34,18 @@ export default function ProtectionPanel({ ex, compact = false }: { ex: Executor;
   const p = ex.protection;
   if (!p || !ex.state.position) return null;
   const status = p.status;
+  const kind = p.stop_kind === "position" ? "原生持仓止损" : "独立条件单";
+  const ownershipNote = p.legacy_stop_unmanaged
+    ? "旧条件单可能仍在生效，请在 Gate 核对是否有重复委托。"
+    : p.managed === false && status === "verified"
+      ? "此单没有执行器归属记录，重锚时不会自动撤销。"
+      : null;
   const warning = p.leverage_warning && `Gate ${p.leverage}× 高于策略敞口上限 ${ex.max_leverage}×`;
   const color = status === "verified" ? "text-up" : "text-down";
   if (compact) return (
     <div className="mt-1 text-[10px]">
-      <div className={color}>{labels[status]}</div>
+      <div className={color}>{status === "verified" ? kind + " · 全量覆盖" : labels[status]}</div>
+      {ownershipNote && <div className="text-warn">请核对历史委托</div>}
       {warning && <div className="text-warn">{warning}</div>}
     </div>
   );
@@ -52,9 +59,16 @@ export default function ProtectionPanel({ ex, compact = false }: { ex: Executor;
       {status === "verified" && (
         <div className="num break-all leading-relaxed">
           最新价 {ex.state.position.side > 0 ? "≤" : "≥"} {p.trigger} · 只减仓 {p.covered} / {p.contracts} 张
-          <div className="text-muted-foreground">条件单 {p.stop_id} · 策略无固定止盈</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="border border-primary/40 bg-primary/5 px-1.5 text-primary">{kind}</span>
+            <span className="select-all">{p.stop_id}</span>
+          </div>
+          <div className="mt-1 text-muted-foreground">
+            {p.stop_kind === "position" ? "Gate 持仓止盈止损" : "Gate 当前委托 → 条件委托"} · 策略无固定止盈
+          </div>
         </div>
       )}
+      {ownershipNote && <div className="text-warn">{ownershipNote}</div>}
       {warning && <div className="border-l-2 border-warn bg-warn/10 p-2 text-warn">{warning}。策略限制名义价值，未调整 Gate 杠杆。</div>}
       {p.contracts != null && (
         <div className="grid grid-cols-2 gap-2 border-t border-border pt-2">

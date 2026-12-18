@@ -20,12 +20,15 @@ async def inspect_position(adapter, m):
     if not pos or pos["side"] != local["side"] or not math.isclose(
             pos["qty"], local["qty"], rel_tol=1e-8, abs_tol=1e-12):
         return {"status": "mismatch"}
-    order = await adapter.find_stop(m.symbol, pos["contracts"], local["current_stop"])
+    order = await adapter.find_stop(m.symbol, pos["contracts"], local["current_stop"], local.get("stop_id"))
     result = {
         "status": "verified" if order else "missing",
+        "stop_kind": ("position" if order.get("order_type") else "conditional") if order else None,
+        "managed": bool(local.get("stop_id") and order),
+        "legacy_stop_unmanaged": bool(local.get("legacy_stop_unmanaged")),
         "stop_id": str(order["id"]) if order else None,
         "trigger": float(order["trigger"]["price"]) if order else None,
-        "covered": abs(float(order["initial"]["size"])) if order else 0,
+        "covered": abs(pos["contracts"]) if order else 0,
         "contracts": abs(pos["contracts"]), "mode": pos["mode"],
         "margin": pos["margin"], "value": pos["value"], "leverage": pos["leverage"],
         "leverage_warning": pos["leverage"] > m.max_leverage,
@@ -45,7 +48,7 @@ async def inspect_position(adapter, m):
 def _key(m):
     p = (m.state or {}).get("position") or {}
     return (m.symbol, p.get("entry_bar"), p.get("side"), p.get("qty"),
-            p.get("current_stop"), m.max_leverage, m.equity_mode, m.equity_pct)
+            p.get("current_stop"), p.get("stop_id"), m.max_leverage, m.equity_mode, m.equity_pct)
 
 
 def snapshot(m):

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import time
 
 import ccxt.async_support as ccxt
@@ -54,6 +54,7 @@ class CcxtGateAdapter:
 
     def __init__(self, api_key: str = "", api_secret: str = "", sandbox: bool = False):
         self.api_key = api_key
+        self._pending_stops = {}
         self._ex = ccxt.gate({
             "apiKey": api_key,
             "secret": api_secret,
@@ -130,6 +131,7 @@ class CcxtGateAdapter:
         if not step.is_finite() or step <= 0:
             raise ValueError("无效合约最小数量")
         return {"quanto": quanto, "minimum": step,
+                "price_tick": Decimal(str(info.get("order_price_round") or 0)),
                 "decimal": info.get("enable_decimal", step < 1) is True}
 
     @staticmethod
@@ -202,63 +204,106 @@ class CcxtGateAdapter:
                 "size": body["size"], "qty": abs(float(body["size"])) * quanto,
                 "fill_price": fill, "status": r.get("status"), "dry_run": False}
 
-    async def set_stop(self, symbol: str, stop_px: float, *,
-                       dry_run: bool = True) -> dict:
+    async def set_stop(self, symbol: str, stop_px: float, *, dry_run: bool = True,
+                       previous_id: str | None = None, previous_px: float | None = None) -> dict:
         if dry_run:
             return {"symbol": normalize_symbol(symbol), "stop_px": stop_px,
                     "dry_run": True, "status": "simulated"}
         if not self.api_key:
             raise PermissionError("未配置 Gate.io API key，仅支持 dry_run")
+        if not math.isfinite(stop_px) or stop_px <= 0:
+            raise ValueError("无效止损价")
+        contract = gate_contract(symbol)
         pos = await self.get_position(symbol)
         if not pos:
-            return {"symbol": gate_contract(symbol), "dry_run": False, "status": "no_position"}
-        contract = gate_contract(symbol)
-        size = self._wire_size(-Decimal(str(pos["contracts"])))
+            return {"symbol": contract, "dry_run": False, "status": "no_position"}
+        if pos["position_mode"] != "single":
+            raise RuntimeError("原生持仓止损仅支持单向持仓模式")
+        contracts = pos["contracts"]
+        order_type = "close-long-position" if contracts > 0 else "close-short-position"
+        rule = 2 if contracts > 0 else 1
+        tick = pos["price_tick"]
+        if tick:
+            # 对齐合约价格精度，向保护更紧的一侧取整。
+            rounding = ROUND_CEILING if contracts > 0 else ROUND_FLOOR
+            stop_px = float((Decimal(str(stop_px)) / tick).to_integral_value(rounding=rounding) * tick)
+            if stop_px <= 0:
+                raise ValueError("止损价低于最小价格步长")
+        params = {"settle": "usdt", "contract": contract, "status": "open"}
+        key = (contract, contracts, stop_px, previous_id)
+        order_id = self._pending_stops.get(key)
+        if not order_id:
+            existing = list(await self._ex.privateFuturesGetSettlePriceOrders(params.copy()))
+            for order in existing:
+                if order.get("order_type") != order_type:
+                    continue
+                trigger = order.get("trigger") or {}
+                if str(trigger.get("rule")) == str(3 - rule):
+                    continue  # 另一侧为止盈
+                if not self._owned_stop(order, contract, contracts, previous_id, previous_px):
+                    raise RuntimeError("已有未归属或被修改的持仓止损，请人工核查 Gate")
+            # Gate 单向持仓按全仓数量动态平仓，size=0 必须同时指定 close。
+            body = {
+                "settle": "usdt", "order_type": order_type,
+                "initial": {"contract": contract, "size": 0, "close": True,
+                            "price": "0", "tif": "ioc", "reduce_only": True},
+                "trigger": {"strategy_type": 0, "price_type": 0,
+                            "price": str(stop_px), "rule": rule},
+            }
+            response = await self._ex.privateFuturesPostSettlePriceOrders(body)
+            order_id = response.get("id")
+            if not order_id or str(order_id) == str(previous_id) or any(
+                    str(o.get("id")) == str(order_id) for o in existing):
+                raise RuntimeError("止损委托未确认：未返回新的订单号")
+            # 同一 tick 回读或撤旧失败，有限重试只复查已提交的 ID。
+            self._pending_stops[key] = order_id
 
-        existing = await self._ex.privateFuturesGetSettlePriceOrders(
-            {"settle": "usdt", "contract": contract, "status": "open"})
-        long = pos["side"] > 0
-        body = {
-            # 多单止损：价格 ≤ stop 触发，卖出平仓；空单反之。price_type=0 最新成交价，
-            # 与回测引擎的 high/low 触价口径一致
-            "initial": {"contract": contract, "size": size,
-                        "price": "0", "tif": "ioc", "reduce_only": True},
-            "trigger": {"strategy_type": 0, "price_type": 0,
-                        "price": str(stop_px), "rule": 2 if long else 1},
-        }
-        # 先挂新单并回读确认，再撤旧单；新单失败时旧保护仍然有效。
-        r = await self._ex.privateFuturesPostSettlePriceOrders({"settle": "usdt", **body})
-        order_id = r.get("id")
-        # 已提交 ≠ 已生效：必须回读未触发委托，核对 id 与触发价。
-        # Gate 回读不回显 reduce_only 时，不以缺字段判失败（发送体仍强制 reduce_only=True）。
-        open_orders = await self._ex.privateFuturesGetSettlePriceOrders(
-            {"settle": "usdt", "contract": contract, "status": "open"})
-        matched = next((o for o in open_orders or [] if str(o.get("id")) == str(order_id)), None)
-        actual_px = ((matched or {}).get("trigger") or {}).get("price")
-        if not order_id or not matched or not self.matches_stop(
-                matched, contract, pos["contracts"], stop_px, require_reduce=False):
-            raise RuntimeError(f"止损委托未确认：id={order_id} stop={stop_px} readback={actual_px}")
+        orders = await self._ex.privateFuturesGetSettlePriceOrders(params.copy())
+        matched = next((o for o in orders if str(o.get("id")) == str(order_id)), None)
+        if not matched or matched.get("order_type") != order_type or not self.matches_stop(
+                matched, contract, contracts, stop_px):
+            raise RuntimeError(f"原生持仓止损委托未确认：id={order_id} stop={stop_px}")
 
         cancelled = 0
-        for o in existing or []:
-            if str(o.get("id")) == str(order_id):
-                continue
-            await self._ex.privateFuturesDeleteSettlePriceOrdersOrderId(
-                {"settle": "usdt", "order_id": o["id"]})
-            cancelled += 1
-        return {"id": order_id, "symbol": contract, "stop_px": stop_px,
+        if previous_id and str(previous_id) != str(order_id):
+            old = next((o for o in orders if str(o.get("id")) == str(previous_id)), None)
+            if old:
+                if not self._owned_stop(old, contract, contracts, previous_id, previous_px):
+                    raise RuntimeError(f"旧止损已变化，保留两单，请核查 Gate：{previous_id} / {order_id}")
+                await self._ex.privateFuturesDeleteSettlePriceOrdersOrderId(
+                    {"settle": "usdt", "order_id": old["id"]})
+                cancelled = 1
+        self._pending_stops.pop(key, None)
+        return {"id": str(order_id), "symbol": contract, "stop_px": stop_px,
                 "cancelled": cancelled, "status": "open", "dry_run": False,
                 "verified": True}
 
+    @classmethod
+    def _owned_stop(cls, order, contract, contracts, previous_id, previous_px):
+        return (bool(previous_id) and str(order.get("id")) == str(previous_id)
+                and previous_px is not None
+                and (order.get("initial") or {}).get("text") in (None, "", "api")
+                and cls.matches_stop(order, contract, contracts, previous_px))
+
     @staticmethod
-    def matches_stop(order, contract, contracts, stop_px, *, require_reduce=True):
+    def matches_stop(order, contract, contracts, stop_px):
+        """核对原生持仓止损，兼容旧版按固定张数平仓的独立条件单。"""
         initial, trigger = order.get("initial") or {}, order.get("trigger") or {}
         reduce = initial.get("is_reduce_only", initial.get("reduce_only"))
         try:
+            size = Decimal(str(initial["size"]))
+            kind = order.get("order_type")
+            if kind:
+                expected = "close-long-position" if contracts > 0 else "close-short-position"
+                # Gate 回读可能将 close=true 规范化为 auto_size=close、is_close=false。
+                full_close = (initial.get("is_close", initial.get("close")) is True
+                              or initial.get("auto_size") == "close")
+                if kind != expected or size != 0 or not full_close:
+                    return False
+            elif size != -Decimal(str(contracts)):
+                return False
             return bool(order.get("id") and order.get("status") == "open"
-                        and initial.get("contract") == contract
-                        and (reduce is True or (reduce is None and not require_reduce))
-                        and Decimal(str(initial["size"])) == -Decimal(str(contracts))
+                        and initial.get("contract") == contract and reduce is True
                         and float(initial["price"]) == 0 and initial["tif"] == "ioc"
                         and int(trigger["rule"]) == (2 if contracts > 0 else 1)
                         and int(trigger["strategy_type"]) == int(trigger["price_type"]) == 0
@@ -267,11 +312,12 @@ class CcxtGateAdapter:
         except (KeyError, ArithmeticError, TypeError, ValueError):
             return False
 
-    async def find_stop(self, symbol, contracts, stop_px):
+    async def find_stop(self, symbol, contracts, stop_px, stop_id=None):
         contract = gate_contract(symbol)
         orders = await self._ex.privateFuturesGetSettlePriceOrders(
             {"settle": "usdt", "contract": contract, "status": "open"})
-        return next((o for o in orders if self.matches_stop(o, contract, contracts, stop_px)), None)
+        return next((o for o in orders if (not stop_id or str(o.get("id")) == str(stop_id))
+                     and self.matches_stop(o, contract, contracts, stop_px)), None)
 
     async def get_position(self, symbol: str) -> dict | None:
         # 裸私有接口（同决策 #12：避开 fetch_position 隐式 load_markets 的全量拉取）
@@ -287,9 +333,11 @@ class CcxtGateAdapter:
         size = float(r.get("size") or 0)
         if size == 0:
             return None
-        quanto = (await self._contract_meta(symbol))["quanto"]
+        meta = await self._contract_meta(symbol)
+        quanto = meta["quanto"]
         mode, leverage = _margin_settings(r)
         return {"contracts": size, "quanto": quanto, "mode": mode,
+                "position_mode": r.get("mode", "single"), "price_tick": meta["price_tick"],
                 "leverage": leverage,
                 "margin": float(r.get("initial_margin") or r.get("margin") or 0),
                 "value": abs(float(r.get("value") or 0)),

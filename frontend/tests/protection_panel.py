@@ -19,6 +19,7 @@ async def main():
             page = await browser.new_page(viewport={"width": 1280, "height": 900})
             await page.add_init_script("localStorage.setItem('reanchor_token','test')")
             status = "verified"
+            kind = "position"
 
             async def mock(route):
                 path = urlparse(route.request.url).path
@@ -33,7 +34,7 @@ async def main():
                     position = dict(side=-1, qty=.021, current_stop=1750.3, sizing=sizing)
                     watch = dict(status=status, checked_at="2026-12-18T01:15:00Z")
                     if status == "verified":
-                        watch.update(stop_id="1234567890123456789", trigger=1750.3, covered=2.1,
+                        watch.update(stop_kind=kind, managed=kind == "position", stop_id="1234567890123456789", trigger=1750.3, covered=2.1,
                                      contracts=2.1, mode="cross", leverage=200, leverage_warning=True,
                                      equity=395.83, allocated=131.81, margin=.17, value=30.44)
                     data = [dict(EXECUTOR, name="ETH 日线", symbol="ETHUSDT", timeframe="1d",
@@ -51,6 +52,7 @@ async def main():
             await page.locator('[data-desktop-table="executors"] tbody tr').first.click()
             sheet = page.locator('[data-slot="sheet-content"]')
             await sheet.get_by_text("已核实全量止损").wait_for()
+            await sheet.get_by_text("原生持仓止损", exact=True).wait_for()
             await sheet.locator("summary").first.click()
             await sheet.get_by_text("风险预算", exact=False).wait_for()
             for width in (1280, 390):
@@ -58,6 +60,10 @@ async def main():
                 await page.wait_for_timeout(400)
                 assert await sheet.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
                 await sheet.screenshot(path=ROOT / f"shot_watch_{width}.png")
+            kind = "conditional"
+            await sheet.get_by_text("独立条件单", exact=True).wait_for(timeout=10000)
+            await sheet.get_by_text("重锚时不会自动撤销", exact=False).wait_for()
+            await sheet.screenshot(path=ROOT / "shot_watch_legacy.png")
             status = "missing"
             await sheet.get_by_text("未找到匹配", exact=False).wait_for(timeout=10000)
             assert not await sheet.get_by_text("已核实全量止损").count()

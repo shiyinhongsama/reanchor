@@ -269,7 +269,9 @@ export interface Sizing {
 export interface Protection {
   status: "verified" | "missing" | "unknown" | "stale" | "mismatch";
   checked_at: string;
-  stop_id?: string; trigger?: number; covered?: number; contracts?: number;
+  stop_kind?: "position" | "conditional" | null;
+  managed?: boolean; legacy_stop_unmanaged?: boolean;
+  stop_id?: string | null; trigger?: number | null; covered?: number; contracts?: number;
   mode?: string; leverage?: number; leverage_warning?: boolean;
   equity?: number | null; allocated?: number | null; margin?: number; value?: number;
 }

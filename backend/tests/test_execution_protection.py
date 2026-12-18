@@ -49,8 +49,9 @@ class FakeProtectionAdapter:
                 raise RuntimeError("temporary position read failure")
         return self.position
 
-    async def set_stop(self, symbol, stop_px, *, dry_run=True):
+    async def set_stop(self, symbol, stop_px, *, dry_run=True, previous_id=None, previous_px=None):
         assert dry_run is False
+        self.previous_id = previous_id
         self.stop_attempts += 1
         if self.stop_attempts <= self.opts.get("stop_failures", 0):
             raise RuntimeError("stop not confirmed")
@@ -119,6 +120,7 @@ async def test_open_confirms_position_and_retries_stop():
     assert fake.position_reads == 4, fake.position_reads  # 1 次盘前核对 + 3 次开仓后确认
     assert fake.confirmation_reads == 3
     assert fake.stop_attempts == 3, fake.stop_attempts
+    assert model.state["position"]["stop_id"] == "stop-1"
     assert model.state["position"]["entry_px"] == 105.0
     async with Session() as s:
         ledger = await trade_svc.list_trades(s, model.id)
@@ -169,7 +171,7 @@ async def test_trail_stop_retries_until_verified():
         m = await svc.get_executor(s, eid)
         m.state = {"cash": 1000.0, "position": {
             "side": 1, "qty": 0.5, "entry_px": 100.0,
-            "entry_stop": 90.0, "current_stop": 95.0, "aligned_bars": 1}}
+            "entry_stop": 90.0, "current_stop": 95.0, "stop_id": "old", "aligned_bars": 1}}
         await s.commit()
     FakeProtectionAdapter.options = {
         "exchange_position": {"side": 1, "qty": 0.5, "entry_px": 100.0},
@@ -185,6 +187,7 @@ async def test_trail_stop_retries_until_verified():
         fake = FakeProtectionAdapter.latest
         assert result["action"] == "trail_stop", result
         assert fake.stop_attempts == 2, fake.stop_attempts
+        assert fake.previous_id == "old" and model.state["position"]["stop_id"] == "stop-1"
         assert model.state["position"]["current_stop"] == 99.0
         assert model.status == "running"
     finally:

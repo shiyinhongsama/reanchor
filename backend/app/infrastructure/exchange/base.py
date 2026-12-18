@@ -27,7 +27,8 @@ class ExchangeAdapter(Protocol):
         ...
 
     async def set_stop(self, symbol: str, stop_px: float, *,
-                       dry_run: bool = True) -> dict:
+                       dry_run: bool = True, previous_id: str | None = None,
+                       previous_px: float | None = None) -> dict:
         """挂/改止损委托。"""
         ...
 

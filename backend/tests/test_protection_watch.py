@@ -20,7 +20,7 @@ async def main():
     await a.place_order("ETHUSDT", "short", 0.021038, dry_run=False)
     assert _posted(fake, "post_order")[0]["size"] == "-2.1"
     await a.set_stop("ETHUSDT", 1750.3, dry_run=False)
-    assert _posted(fake, "post_trigger")[0]["initial"]["size"] == "2.1"
+    assert _posted(fake, "post_trigger")[0]["initial"]["size"] == 0
     await a.place_order("ETHUSDT", "close", 1, dry_run=False)
     assert _posted(fake, "post_order")[1]["size"] == "2.1"
 
@@ -29,10 +29,14 @@ async def main():
                         equity_pct=.333, state={"position": {"side": -1, "qty": .021,
                                                             "current_stop": 1750.3}})
     fake.calls.clear()
-    order = fake.open_triggers[0]
+    order = fake.open_triggers[-1]
     order["initial"]["is_reduce_only"] = order["initial"].pop("reduce_only")
     r = await inspect_position(a, m)
     assert r["status"] == "verified" and r["stop_id"] == "s1"
+    assert r["stop_kind"] == "position" and r["covered"] == 2.1
+    m.state["position"]["stop_id"] = "other"
+    assert (await inspect_position(a, m))["status"] == "missing"
+    m.state["position"].pop("stop_id")
     assert r["leverage_warning"] and r["leverage"] == 200
     assert abs(r["allocated"] - 395.83 * .333) < 1e-8
     for part, key, value in [("initial", "size", "2"), ("initial", "size", "-2.1"),
@@ -42,6 +46,10 @@ async def main():
         order[part][key] = value
         assert (await inspect_position(a, m))["status"] == "missing"
         order[part][key] = old
+    order["order_type"] = ""
+    order["initial"].update(size="2.1", close=False)
+    legacy = await inspect_position(a, m)
+    assert legacy["status"] == "verified" and legacy["stop_kind"] == "conditional"
     # 实盘巡检独立于交易任务，异常必须替换此前的绿色快照。
     from app.services import protection_watch as watch
     m.id = "eth"

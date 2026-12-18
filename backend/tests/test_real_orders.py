@@ -169,13 +169,22 @@ def test_rounded_contract_notional_cap():
 def test_set_stop_replace_semantics():
     long_fake = FakeEx(position={"size": 200, "entry_price": "90000"})
     a = _adapter(long_fake)
-    r = asyncio.run(a.set_stop("BTCUSDT", 91000.5, dry_run=False))
-    assert len(_posted(long_fake, "del_trigger")) == 2      # 撤掉 2 张旧委托
+    long_fake.open_triggers[0].update(
+        status="open", order_type="close-long-position",
+        initial=dict(contract="BTC_USDT", size="0", auto_size="close", is_close=False,
+                     price="0", tif="ioc", is_reduce_only=True, text="api"),
+        trigger=dict(price="90000", rule=2, price_type=0, strategy_type=0))
+    r = asyncio.run(a.set_stop("BTCUSDT", 91000.5, dry_run=False,
+                               previous_id="t1", previous_px=90000))
+    assert [p["order_id"] for p in _posted(long_fake, "del_trigger")] == ["t1"]
+    assert any(o["id"] == "t2" for o in long_fake.open_triggers)
     body = _posted(long_fake, "post_trigger")[0]
     assert body["trigger"]["rule"] == 2                     # 多损：价格 ≤ stop
     assert body["trigger"]["price"] == "91000.5"
-    assert body["initial"]["size"] == -200 and body["initial"]["reduce_only"] is True
-    assert r["cancelled"] == 2
+    assert body["order_type"] == "close-long-position"
+    assert body["initial"]["size"] == 0 and body["initial"]["close"] is True
+    assert body["initial"]["reduce_only"] is True
+    assert r["cancelled"] == 1
     names = [name for name, _params in long_fake.calls]
     post_idx = names.index("post_trigger")
     assert names[post_idx + 1] == "list_triggers", "新止损必须先回读确认"
@@ -187,7 +196,10 @@ def test_set_stop_replace_semantics():
     a2 = _adapter(short_fake)
     asyncio.run(a2.set_stop("BTCUSDT", 89000, dry_run=False))
     body2 = _posted(short_fake, "post_trigger")[0]
-    assert body2["trigger"]["rule"] == 1 and body2["initial"]["size"] == 200  # 空损：≥ stop，买入平
+    assert body2["trigger"]["rule"] == 1 and body2["initial"]["size"] == 0
+    assert body2["order_type"] == "close-short-position"
+    assert body2["initial"]["close"] and body2["initial"]["reduce_only"]
+    assert not _posted(short_fake, "del_trigger")
 
     none_fake = FakeEx(position=None)
     a3 = _adapter(none_fake)
@@ -205,6 +217,68 @@ def test_set_stop_requires_readback_confirmation():
     assert _posted(fake, "del_trigger") == [], "新止损未确认时不得撤旧止损"
     assert {o["id"] for o in fake.open_triggers} == {"t1", "t2"}
     print("stop readback confirmation tests passed")
+
+
+def test_native_retry_and_manual_orders():
+    fake = FakeEx(position={"size": -2, "entry_price": "1449"}, confirm_stop=False)
+    a = _adapter(fake)
+    def submit():
+        return asyncio.run(a.set_stop("ETHUSDT", 1750.3, dry_run=False))
+    _raises(RuntimeError, submit, "未确认")
+    body = _posted(fake, "post_trigger")[0]
+    order = dict(body, id="s1", status="open", is_stop_order=False)
+    order["initial"] = dict(contract="ETH_USDT", size="0", auto_size="close",
+                            is_close=False, is_reduce_only=True, price="0", tif="ioc")
+    fake.open_triggers.append(order)
+    order["order_type"] = ""
+    _raises(RuntimeError, submit, "未确认")
+    order["order_type"] = "close-short-position"
+    assert submit()["verified"]
+    assert len(_posted(fake, "post_trigger")) == 1
+    assert not _posted(fake, "del_trigger")
+    # 同向手工原生止损不可覆盖，改价后也不可认领。
+    order["initial"]["text"] = "app"
+    _raises(RuntimeError, submit)
+    assert len(_posted(fake, "post_trigger")) == 1
+    assert not _posted(fake, "del_trigger")
+
+
+def test_tick_rounding_and_preserved_orders():
+    class TickEx(FakeEx):
+        async def publicFuturesGetSettleContractsContract(self, params):
+            return {"quanto_multiplier": "0.01", "order_price_round": "0.05"}
+
+    for size, price in [(-2, 1750.3), (2, 1750.35)]:
+        fake = TickEx(position={"size": size, "mode": "single"})
+        adapter = _adapter(fake)
+        result = asyncio.run(adapter.set_stop("ETHUSDT", 1750.321, dry_run=False))
+        assert result["stop_px"] == price
+        assert not _posted(fake, "del_trigger")
+        order = fake.open_triggers[-1]
+        # 原生止盈与止损共享 order_type，仅触发方向相反。
+        order["id"] = "manual-tp"
+        order["trigger"]["rule"] = 3 - order["trigger"]["rule"]
+        order["initial"]["text"] = "app"
+        asyncio.run(adapter.set_stop("ETHUSDT", price, dry_run=False))
+        assert not _posted(fake, "del_trigger")
+        assert any(o["id"] == "manual-tp" for o in fake.open_triggers)
+
+    fake = TickEx(position={"size": 2, "mode": "dual_long"})
+    _raises(RuntimeError, lambda: asyncio.run(_adapter(fake).set_stop("ETHUSDT", 900, dry_run=False)))
+    assert not _posted(fake, "post_trigger")
+
+
+def test_smoke_cleanup_scope():
+    from scripts.live_smoke import cleanup
+    fake = FakeEx()
+    adapter = _adapter(fake)
+    asyncio.run(cleanup(adapter, None))
+    assert not _posted(fake, "del_trigger")
+    asyncio.run(cleanup(adapter, "t1"))
+    assert [t["id"] for t in fake.open_triggers] == ["t2"]
+    fake.position = {"size": 1}  # 模拟平仓回读仍有仓位
+    asyncio.run(cleanup(adapter, "t2"))
+    assert [t["id"] for t in fake.open_triggers] == ["t2"]
 
 
 def test_fractional_position_size():
@@ -244,6 +318,9 @@ if __name__ == "__main__":
     test_close_reduce_only()
     test_set_stop_replace_semantics()
     test_set_stop_requires_readback_confirmation()
+    test_native_retry_and_manual_orders()
+    test_tick_rounding_and_preserved_orders()
+    test_smoke_cleanup_scope()
     test_fractional_position_size()
     test_position_not_found()
     print("real orders tests passed")

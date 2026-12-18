@@ -5,7 +5,7 @@
 安全约束：
 - 独立于执行器：只读 settings 表取凭证，不改任何执行器状态、不开实盘总开关；
 - 预检发现 BTC_USDT 已有持仓或已有触发委托时直接中止（不干扰现有仓位）；
-- finally 强制收尾：无论哪步失败，都尝试平仓 + 撤销全部触发委托，不留残余；
+- 仅在本次尝试开仓后收尾，确认空仓后只清理本次已确认的止损 ID；
 - 必须显式传 --confirm-real 才会执行。
 
 运行（在 backend/ 下）：PYTHONPATH=. .venv/Scripts/python scripts/live_smoke.py --confirm-real
@@ -22,22 +22,30 @@ SYMBOL = "BTCUSDT"
 CONTRACT = gate_contract(SYMBOL)
 
 
-async def cleanup(adapter: CcxtGateAdapter) -> None:
-    """收尾：平仓（若有）+ 撤销该合约全部未触发止损委托。"""
+async def cleanup(adapter: CcxtGateAdapter, stop_id: str | None) -> None:
+    """仅在确认空仓后清理本次联调创建的止损。"""
     try:
         pos = await adapter.get_position(SYMBOL)
         if pos:
             r = await adapter.place_order(SYMBOL, "close", pos["qty"], dry_run=False)
             print(f"  [清理] 已平仓，成交价 {r.get('fill_price')}")
+        if await adapter.get_position(SYMBOL):
+            print("  [清理] 仍有持仓，保留止损，请人工检查 Gate")
+            return
     except Exception as e:  # noqa: BLE001
         print(f"  [清理] 平仓异常（请手动检查！）: {type(e).__name__}: {e}")
+        return
+    if not stop_id:
+        return
     try:
         triggers = await adapter._ex.privateFuturesGetSettlePriceOrders(
             {"settle": "usdt", "contract": CONTRACT, "status": "open"})
         for t in triggers or []:
+            if str(t["id"]) != stop_id:
+                continue
             await adapter._ex.privateFuturesDeleteSettlePriceOrdersOrderId(
                 {"settle": "usdt", "order_id": t["id"]})
-        print(f"  [清理] 撤销残留触发委托 {len(triggers or [])} 张")
+            print(f"  [清理] 撤销本次止损 {stop_id}")
     except Exception as e:  # noqa: BLE001
         print(f"  [清理] 撤委托异常（请手动检查！）: {type(e).__name__}: {e}")
 
@@ -48,6 +56,9 @@ async def main() -> int:
         return 2
 
     cfg = await ss.exchange_config()
+    if not cfg["live_enabled"]:
+        print("实盘总开关未开启，中止")
+        return 2
     if not cfg["api_key"] or not cfg["api_secret"]:
         print("未配置 API 凭证，请先在设置菜单保存")
         return 2
@@ -55,6 +66,8 @@ async def main() -> int:
         print("当前为测试网（sandbox）配置")
     adapter = CcxtGateAdapter(cfg["api_key"], cfg["api_secret"], cfg["sandbox"])
 
+    attempted = False
+    stop_id = None
     try:
         # ---------- 预检 ----------
         print("== 1. 预检：权益 / 价格 / 合约乘子 / 无既有仓位")
@@ -74,6 +87,7 @@ async def main() -> int:
 
         # ---------- 开仓 ----------
         print(f"== 2. 开 1 张多单（{quanto} BTC，名义约 {quanto * last:.2f} USDT）")
+        attempted = True
         r_open = await adapter.place_order(SYMBOL, "long", quanto, dry_run=False)
         print(f"  订单 id={r_open['id']} status={r_open['status']} "
               f"成交均价={r_open['fill_price']} 数量={r_open['qty']} BTC")
@@ -90,6 +104,7 @@ async def main() -> int:
         stop_px = round(last * 0.95, 1)          # 5% 下方，仅验证挂撤，等平仓后即撤销
         print(f"== 4. 挂止损触发委托（{stop_px}）")
         r_stop = await adapter.set_stop(SYMBOL, stop_px, dry_run=False)
+        stop_id = str(r_stop["id"])
         print(f"  止损委托 id={r_stop['id']} cancelled={r_stop['cancelled']}")
         open_triggers = await adapter._ex.privateFuturesGetSettlePriceOrders(
             {"settle": "usdt", "contract": CONTRACT, "status": "open"})
@@ -116,8 +131,8 @@ async def main() -> int:
         print("✅ 全链路通过：开仓 → 持仓核对 → 止损挂出 → 平仓 → 对账")
         return 0
     finally:
-        print("== 收尾清理（保证不影响后续实盘）")
-        await cleanup(adapter)
+        if attempted:
+            await cleanup(adapter, stop_id)
         await adapter.close()
         print("完成。执行器与实盘总开关未做任何改动。")
 

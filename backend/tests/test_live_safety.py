@@ -58,7 +58,7 @@ class FakeSafetyAdapter:
             raise RuntimeError("temporary close readback failure")
         return copy.deepcopy(self.position)
 
-    async def set_stop(self, symbol, stop_px, *, dry_run=True):
+    async def set_stop(self, symbol, stop_px, *, dry_run=True, previous_id=None, previous_px=None):
         self.stop_calls += 1
         if self.opts.get("stop_failures", 0) >= self.stop_calls:
             raise RuntimeError("stop not confirmed")

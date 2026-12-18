@@ -71,15 +71,18 @@ async def _confirm_position(adapter, symbol: str, expected_side: int) -> dict | 
     raise RuntimeError(f"持仓核对失败（{_ORDER_ATTEMPTS} 次）：{last_error}") from last_error
 
 
-async def _set_stop_checked(adapter, symbol: str, stop_px: float, *, dry_run: bool) -> dict:
+async def _set_stop_checked(adapter, symbol: str, stop_px: float, *, dry_run: bool,
+                            previous: dict | None = None) -> dict:
     """止损必须回读确认；真实单只接受适配器 verified=True 的结果。"""
     if dry_run:
         return await adapter.set_stop(symbol, stop_px, dry_run=True)
     last_error = None
     for attempt in range(_ORDER_ATTEMPTS):
         try:
-            result = await adapter.set_stop(symbol, stop_px, dry_run=False)
-            if result.get("verified") is not True:
+            result = await adapter.set_stop(
+                symbol, stop_px, dry_run=False, previous_id=(previous or {}).get("stop_id"),
+                previous_px=(previous or {}).get("current_stop"))
+            if result.get("verified") is not True or not result.get("id"):
                 raise RuntimeError(f"止损委托未回读确认：{result}")
             return result
         except Exception as e:  # noqa: BLE001 - 适配器负责单次挂撤与回读，这里负责有限重试
@@ -118,9 +121,12 @@ async def _open_protected(adapter, symbol: str, side_name: str, qty: float,
         order = await adapter.place_order(symbol, side_name, qty, dry_run=False)
         expected_side = 1 if side_name == "long" else -1
         actual = await _confirm_position(adapter, symbol, expected_side)
-        if stop_px is not None:
-            await _set_stop_checked(adapter, symbol, stop_px, dry_run=False)
+        if stop_px is None:
+            raise RuntimeError("缺少初始止损价")
+        protection = await _set_stop_checked(adapter, symbol, stop_px, dry_run=False)
         actual = dict(actual)
+        actual["stop_id"] = str(protection["id"])
+        actual["stop_px"] = protection.get("stop_px", stop_px)
         actual["order_id"] = order.get("id")
         actual["fill_price"] = order.get("fill_price") or actual.get("entry_px")
         return actual
@@ -288,10 +294,12 @@ async def _tick_unlocked(executor_id: str, is_retry: bool = False) -> dict | Non
                 if entry_px:
                     entry_fee = qty * entry_px * fee_rate
                     cash -= entry_fee                         # 开仓手续费
+                initial_stop = sig.suggested_stop if dry else actual["stop_px"]
                 state["position"] = {
+                    "stop_id": None if dry else actual["stop_id"],
                     "side": sig.entry_signal, "qty": qty,
                     "entry_px": entry_px,
-                    "entry_stop": sig.suggested_stop, "current_stop": sig.suggested_stop,
+                    "entry_stop": initial_stop, "current_stop": initial_stop,
                     "entry_bar": sig.as_of.isoformat(),
                     "aligned_bars": 1,   # 入场信号本身要求斜率同向，与回测引擎对齐
                 }
@@ -323,13 +331,18 @@ async def _tick_unlocked(executor_id: str, is_retry: bool = False) -> dict | Non
                 pos["peak"], pos["aligned_bars"] = rs.peak, rs.aligned_bars
                 if new_stop != pos.get("current_stop"):
                     try:
-                        await _set_stop_checked(adapter, m.symbol, new_stop, dry_run=dry)
+                        protection = await _set_stop_checked(
+                            adapter, m.symbol, new_stop, dry_run=dry, previous=pos)
                     except Exception as e:
                         if not dry:
                             raise ProtectionError(
                                 f"真实持仓止损重锚未确认，已暂停，请检查 Gate 委托：{e}") from e
                         raise
-                    pos["current_stop"] = new_stop
+                    if not dry:
+                        if not pos.get("stop_id"):
+                            pos["legacy_stop_unmanaged"] = True
+                        pos["stop_id"] = str(protection["id"])
+                    pos["current_stop"] = protection.get("stop_px", new_stop)
                     action = "trail_stop"
 
             state["consecutive_failures"] = 0
@@ -350,6 +363,8 @@ async def _tick_unlocked(executor_id: str, is_retry: bool = False) -> dict | Non
                 unrealized=round(unreal, 4),
                 close=float(sig.close) if sig.close else None))
             detail = {"close": sig.close, "dry_run": dry, "explain": sig.explain}
+            if pos_now and pos_now.get("stop_id"):
+                detail["stop_id"] = pos_now["stop_id"]
             if action == "open":
                 detail["sizing"] = sizing
             if is_retry and retry_context:
@@ -359,7 +374,8 @@ async def _tick_unlocked(executor_id: str, is_retry: bool = False) -> dict | Non
                 executor_id=m.id, bar_time=sig.as_of, action=action,
                 entry_signal=sig.entry_signal, exit_signal=sig.exit_signal,
                 side=(state.get("position") or {}).get("side"),
-                qty=sig.suggested_qty or None, stop=sig.suggested_stop,
+                qty=sig.suggested_qty or None,
+                stop=pos_now["current_stop"] if pos_now else sig.suggested_stop,
                 atr=sig.atr, slope=sig.slope, detail=detail))
             await s.commit()
             runner._remove_retry(executor_id)
