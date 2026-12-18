@@ -1,4 +1,4 @@
-"""回测引擎：事件驱动、逐 bar 推进，与验证研究的执行语义完全一致。
+"""回测引擎：事件驱动、逐 bar 推进，默认跟随执行器单次动作，研究模式允许同信号反手。
 
 执行纪律：
 1. 信号用 bar t-1（已收盘），成交在 bar t 开盘价（±滑点）；
@@ -21,7 +21,7 @@ from ..domain.strategy import Strategy, StrategyParams
 class CostModel:
     fee: float = 0.0005
     slippage: float = 0.0002
-    funding_per_8h: float = 0.0        # >0 时按持仓名义价值每 8h 扣减
+    funding_per_8h: float = 0.0        # 固定费率近似，正数多付空收，负数相反
 
 
 @dataclass
@@ -36,7 +36,10 @@ class BacktestEngine:
     def __init__(self, strategy: Strategy, params: StrategyParams,
                  sizing: SizingConfig, cost: CostModel,
                  initial_equity: float = 10_000.0, warmup: int = 60,
-                 deposit_amount: float = 0.0, deposit_every_days: int = 30):
+                 deposit_amount: float = 0.0, deposit_every_days: int = 30,
+                 allow_reversal: bool = False, bar_ms: int | None = None):
+        self.bar_ms = bar_ms
+        self.allow_reversal = allow_reversal
         self.strategy = strategy
         self.params = params
         self.sizing = sizing
@@ -49,6 +52,18 @@ class BacktestEngine:
     def run(self, raw_bars: pd.DataFrame) -> BacktestResult:
         d = self.strategy.prepare(raw_bars, self.params)
         n = len(d)
+        if self.warmup < 1 or n <= self.warmup:
+            raise ValueError("K 线不足，至少需要预热数据及一根成交 K 线")
+        if not d.open_time.is_monotonic_increasing or not d.open_time.is_unique:
+            raise ValueError("K 线必须按开盘时间严格递增")
+        funding_counts = None
+        if self.cost.funding_per_8h:
+            # 以 UTC 的 (开盘, 收盘] 计数。用该 bar 收盘价近似结算价，缺失的 bar 不外推。
+            period = (pd.Timedelta(milliseconds=self.bar_ms) if self.bar_ms is not None
+                      else d.open_time.iloc[1] - d.open_time.iloc[0])
+            interval = pd.Timedelta(hours=8)
+            times = pd.to_datetime(d.open_time, utc=True)
+            funding_counts = ((times + period).dt.floor("8h") - times.dt.floor("8h")) // interval
         atr_mult = self.params.get("atr_mult", 3.0)
         self._min_aligned = int(self.params.get("reanchor_min_bars", 1))
 
@@ -71,8 +86,11 @@ class BacktestEngine:
 
         def record(i: int, px: float, reason: str) -> None:
             nonlocal equity, pos, stop
-            pnl = pos * (px - entry_px) - abs(pos) * px * self.cost.fee
-            equity += pnl
+            gross = pos * (px - entry_px)
+            exit_fee = abs(pos) * px * self.cost.fee
+            equity += gross - exit_fee  # 入场费和资金费已在发生时计入现金
+            pnl = gross - cur["entry_fee"] - exit_fee - cur["funding_cost"]
+            cur.update(gross_pnl=gross, exit_fee=exit_fee)
             cur.update({"exit_time": d.open_time.iloc[i], "exit_px": px,
                         "reason": reason, "pnl": pnl, "equity_after": equity})
             trades.append(cur)
@@ -98,34 +116,39 @@ class BacktestEngine:
                     eq_curve[t] = equity
                     navs[t] = equity / units
                     continue
+                if pos != 0:
+                    px = o * (1 - np.sign(pos) * self.cost.slippage)
+                    record(t, px, "insolvent")
+                    eq_curve[t] = equity
+                    navs[t] = equity / units
                 break
 
             # 1) 信号出场（昨日信号 → 今日开盘执行）
+            was_flat = pos == 0
             if pos != 0 and self.strategy.exit_signal(d, t, int(np.sign(pos)), self.params):
                 px = o * (1 - self.cost.slippage) if pos > 0 else o * (1 + self.cost.slippage)
                 record(t, px, "signal_exit")
 
             # 2) 空仓开新仓
-            if pos == 0 and equity > 0:
+            if pos == 0 and equity > 0 and (was_flat or self.allow_reversal):
                 direction = self.strategy.entry_signal(d, t, self.params)
                 if direction != 0 and not np.isnan(d.atr.iloc[t - 1]):
                     dist = atr_mult * d.atr.iloc[t - 1]
                     fill = o * (1 + self.cost.slippage) if direction > 0 else o * (1 - self.cost.slippage)
                     scalar = vt_scalar(ret_hist, self.sizing)
                     qty = position_size(equity, fill, dist, scalar, self.sizing)
-                    if qty > 0:
-                        equity -= qty * fill * self.cost.fee
+                    init_stop = d.close.iloc[t - 1] - direction * dist
+                    if qty > 0 and np.isfinite(init_stop) and init_stop > 0:
+                        entry_fee = qty * fill * self.cost.fee
+                        equity -= entry_fee
                         pos, entry_px = qty * direction, fill
-                        # 初始风险在开盘成交前必须已经确定，只能使用信号 bar t-1。
-                        signal_close = d.close.iloc[t - 1]
-                        init_stop = (signal_close - dist) if direction > 0 else (signal_close + dist)
                         stop = ReanchorStop(direction, init_stop, atr_mult,
                                             self._min_aligned)
                         stop.aligned_bars = 1     # 入场信号本身要求斜率同向，与研究脚本对齐
                         cur = {"entry_time": row.open_time,
                                "side": "long" if direction > 0 else "short",
                                "entry_px": fill, "qty": qty, "vt": scalar,
-                               "entry_stop": init_stop}
+                               "entry_stop": init_stop, "entry_fee": entry_fee, "funding_cost": 0.0}
 
             # 3) 盘中止损
             if pos != 0 and stop is not None and stop.hit(h, l):
@@ -142,8 +165,10 @@ class BacktestEngine:
                 stop.update(cl, d.atr.iloc[t], aligned)
 
             # 5) 资金费（可选）
-            if pos != 0 and self.cost.funding_per_8h > 0 and row.open_time.hour % 8 == 0:
-                equity -= pos * cl * self.cost.funding_per_8h
+            if pos != 0 and funding_counts is not None:
+                cost = pos * cl * self.cost.funding_per_8h * funding_counts.iloc[t]
+                equity -= cost
+                cur["funding_cost"] += cost
 
             eq_val = equity + pos * (cl - entry_px) if pos != 0 else equity
             eq_curve[t] = eq_val
@@ -160,18 +185,31 @@ class BacktestEngine:
         eq = pd.Series(eq_curve, index=d["open_time"]).ffill().dropna()
         nav = pd.Series(navs, index=d["open_time"]).ffill().dropna() if dca else None
         td = pd.DataFrame(trades)
-        metrics = self._metrics(eq, td, nav=nav, total_deposited=total_deposited)
+        metrics = self._metrics(eq, td, nav=nav, total_deposited=total_deposited,
+                                starting_value=1.0 if dca else self.initial_equity)
         return BacktestResult(equity=eq, trades=td, metrics=metrics, nav=nav)
 
     def _metrics(self, eq: pd.Series, td: pd.DataFrame,
-                 nav: pd.Series | None = None, total_deposited: float = 0.0) -> dict:
+                 nav: pd.Series | None = None, total_deposited: float = 0.0,
+                 starting_value: float | None = None) -> dict:
         """绩效指标。定投模式下收益/夏普/回撤用 nav 曲线（剔除入金），
         另报 total_deposited / net_profit（账户终值 - 初始资金 - 累计入金）。"""
-        perf = nav if (nav is not None and len(nav) >= 2) else eq
+        perf = nav if nav is not None else eq
+        if perf.empty:
+            return {}
+        if starting_value is not None:
+            # 首根也可能交易，不能用扣费后的权益作收益与回撤基数。
+            step = (pd.Timedelta(milliseconds=self.bar_ms) if self.bar_ms is not None
+                    else pd.Timedelta(days=365 / self.sizing.bars_per_year))
+            perf = pd.concat([pd.Series([starting_value], index=[perf.index[0] - step]), perf])
         if len(perf) < 2:
             return {}
-        years = (perf.index[-1] - perf.index[0]).days / 365.25
-        ann = (perf.iloc[-1] / perf.iloc[0]) ** (1 / max(years, 1e-9)) - 1
+        years = (perf.index[-1] - perf.index[0]).total_seconds() / (365.25 * 86400)
+        ratio = float(perf.iloc[-1] / perf.iloc[0])
+        with np.errstate(over="ignore"):
+            ann = np.power(max(ratio, 0), 1 / years) - 1
+        if not np.isfinite(ann):
+            raise ValueError("年化收益溢出，请扩大回测区间")
         rets = perf.pct_change().dropna()
         sharpe = float(rets.mean() / rets.std() * np.sqrt(self.sizing.bars_per_year)) if rets.std() > 0 else 0.0
         mdd = float((perf / perf.cummax() - 1).min())
@@ -179,9 +217,9 @@ class BacktestEngine:
                "annualized": float(ann), "sharpe": sharpe, "max_drawdown": mdd,
                "calmar": float(ann / abs(mdd)) if mdd < 0 else None,
                "trades": int(len(td))}
-        if len(td) and (td.pnl <= 0).any():
+        if len(td) and (td.pnl < 0).any():
             out["profit_factor"] = float(td.loc[td.pnl > 0, "pnl"].sum() / abs(td.loc[td.pnl <= 0, "pnl"].sum()))
         if nav is not None:
             out["total_deposited"] = float(total_deposited)
-            out["net_profit"] = float(eq.iloc[-1] - eq.iloc[0] - total_deposited)
+            out["net_profit"] = float(eq.iloc[-1] - self.initial_equity - total_deposited)
         return out

@@ -10,7 +10,12 @@ from .domain.timeframes import SUPPORTED
 _TF_PATTERN = "^(" + "|".join(SUPPORTED) + ")$"
 
 
-class BacktestRequest(BaseModel):
+class ExecutionAssumptions(BaseModel):
+    allow_reversal: bool = Field(False, description="研究对照模式，信号平仓后允许同一开盘反手")
+    funding_per_8h: float = Field(0.0, gt=-1, lt=1, description="每 8 小时固定资金费率，正数多付空收")
+
+
+class BacktestRequest(ExecutionAssumptions):
     strategy: str = "ema_pullback_v1"
     symbols: list[str] = Field(default=["BTCUSDT"], description="交易对列表，多品种时逐个执行器独立回测")
     timeframe: str = Field(default="1d", pattern=_TF_PATTERN)
@@ -49,6 +54,8 @@ class SymbolMetrics(BaseModel):
 
 
 class BacktestResultResponse(BaseModel):
+    allow_reversal: bool | None = None
+    funding_per_8h: float = 0.0
     job_id: str
     per_symbol: list[SymbolMetrics]
     portfolio: SymbolMetrics | None = None
@@ -68,6 +75,8 @@ class BacktestRunSummary(BaseModel):
     max_leverage: float
     created_at: datetime
     metrics: SymbolMetrics | None = None
+    allow_reversal: bool | None = None  # None 为旧存档
+    funding_per_8h: float = 0.0
 
 
 # ---------- 参数扫描 ----------
@@ -75,7 +84,7 @@ class BacktestRunSummary(BaseModel):
 SWEEP_MAX_COMBOS = 24
 
 
-class SweepRequest(BaseModel):
+class SweepRequest(ExecutionAssumptions):
     """参数扫描：基准配置 + 网格维度，笛卡尔积展开为多次回测（上限 SWEEP_MAX_COMBOS）。
 
     每个网格维度给值列表；留空的维度取单值默认。策略参数网格 param_grid 的键
@@ -112,7 +121,7 @@ class SweepJob(BaseModel):
 COSTSENS_MAX_CELLS = 16
 
 
-class CostSensitivityRequest(BaseModel):
+class CostSensitivityRequest(ExecutionAssumptions):
     """成本敏感性：固定策略与参数，按 费率 × 滑点 网格批量重跑（共享一份 K 线），
     检验策略对交易成本的耐受度。信号与定仓不依赖成本，因此同一网格内交易序列一致，
     收益随成本严格单调——这是验证正确性的不变量。
@@ -141,7 +150,7 @@ class CostSensitivityJob(BaseModel):
     created_at: datetime
 
 
-class WalkForwardRequest(BaseModel):
+class WalkForwardRequest(ExecutionAssumptions):
     """走步验证（Walk-Forward）：区间切成 folds 个顺序窗口，每窗前 train_frac 为
     训练段、其余为样本外测试段。
 

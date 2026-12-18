@@ -63,7 +63,12 @@ export interface StrategyInfo {
   params: Record<string, ParamSpec>;
 }
 
-export interface BacktestRequest {
+interface ExecutionAssumptions {
+  allow_reversal?: boolean;
+  funding_per_8h?: number;
+}
+
+export interface BacktestRequest extends ExecutionAssumptions {
   strategy: string;
   symbols: string[];
   timeframe: string;
@@ -102,6 +107,8 @@ export interface SymbolMetrics {
 }
 
 export interface BacktestResult {
+  allow_reversal?: boolean | null;
+  funding_per_8h?: number;
   job_id: string;
   per_symbol: SymbolMetrics[];
   portfolio?: SymbolMetrics | null;
@@ -110,6 +117,8 @@ export interface BacktestResult {
 export interface EquityPoint { t: string; v: number }
 
 export interface BacktestRunSummary {
+  allow_reversal?: boolean | null;
+  funding_per_8h?: number;
   job_id: string;
   status: string;
   strategy: string;
@@ -123,7 +132,7 @@ export interface BacktestRunSummary {
   metrics?: SymbolMetrics | null;
 }
 
-export interface SweepRequest {
+export interface SweepRequest extends ExecutionAssumptions {
   strategy: string;
   symbols: string[];
   timeframe: string;
@@ -165,7 +174,7 @@ export interface WalkForwardJob {
   result?: WalkForwardResult;
 }
 
-export interface WalkForwardRequest {
+export interface WalkForwardRequest extends ExecutionAssumptions {
   strategy: string;
   symbol: string;
   timeframe: string;
@@ -208,7 +217,7 @@ export interface CostSensitivityJob {
   result?: { fees: number[]; slippages: number[]; cells: CostCell[] };
 }
 
-export interface CostSensitivityRequest {
+export interface CostSensitivityRequest extends ExecutionAssumptions {
   strategy: string;
   symbols: string[];
   timeframe: string;
@@ -232,7 +241,10 @@ export interface Trade {
   qty: number;
   vt?: number;
   entry_stop?: number;
-  reason: "signal_exit" | "atr_stop" | "end";
+  entry_fee: number;
+  exit_fee: number;
+  funding_cost: number;
+  reason: "signal_exit" | "atr_stop" | "end" | "insolvent";
   pnl: number;
   equity_after: number;
 }

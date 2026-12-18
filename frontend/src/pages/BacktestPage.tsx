@@ -1,3 +1,4 @@
+import ExecutionAssumptions, { defaults, assumptions, executionLabel } from "@/components/ExecutionAssumptions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -20,10 +21,12 @@ const REASON_LABEL: Record<string, string> = {
   signal_exit: "信号出场",
   atr_stop: "ATR 止损",
   end: "期末强平",
+  insolvent: "现金耗尽",
 };
 
 export default function BacktestPage() {
   const [strategies, setStrategies] = useState<StrategyInfo[]>([]);
+  const [execution, setExecution] = useState(defaults);
   const [form, setForm] = useState({
     strategy: "ema_pullback_v1",
     symbols: "BTCUSDT,ETHUSDT,SOLUSDT",
@@ -121,6 +124,7 @@ export default function BacktestPage() {
         strategy: form.strategy,
         symbols,
         timeframe: form.timeframe,
+        ...assumptions(execution),
         start: form.start || null,
         end: form.end || null,
         params,
@@ -321,6 +325,7 @@ export default function BacktestPage() {
           </div>
         </div>
 
+        <ExecutionAssumptions value={execution} onChange={setExecution} />
         <Button onClick={submit} disabled={!!running} className="h-9 w-full text-xs tracking-[0.2em]">
           {running ? <><Square size={12} className="mr-2 animate-pulse" />RUNNING…</> : <><Play size={12} className="mr-2" />运行回测</>}
         </Button>
@@ -374,7 +379,7 @@ export default function BacktestPage() {
         </div>
         <div className="flex min-h-0 flex-1 flex-col border-t border-border">
           <div className="border-b border-border px-4 py-2">
-            <span className="section-label">TRADES / 交易明细（{trades.length}）</span>
+            <span className="section-label">TRADES / 交易明细（{trades.length}）{result && ` · ${executionLabel(result)}`}</span>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {trades.length > 0 ? (
@@ -384,9 +389,10 @@ export default function BacktestPage() {
                     <TableHeader className="sticky top-0 bg-card">
                       <TableRow className="border-border hover:bg-transparent">
                         <TableHead className="text-[10px]">品种</TableHead><TableHead className="text-[10px]">方向</TableHead>
+                        <TableHead className="text-[10px] text-right">净盈亏</TableHead>
                         <TableHead className="text-[10px]">开仓时间</TableHead><TableHead className="text-[10px] text-right">开价</TableHead>
                         <TableHead className="text-[10px]">平仓时间</TableHead><TableHead className="text-[10px] text-right">平价</TableHead>
-                        <TableHead className="text-[10px]">原因</TableHead><TableHead className="text-[10px] text-right">盈亏</TableHead>
+                        <TableHead className="text-[10px]">原因</TableHead><TableHead className="text-[10px] text-right">双边费 / 资金费</TableHead>
                         <TableHead className="text-[10px] text-right">事后权益</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -395,12 +401,13 @@ export default function BacktestPage() {
                         <TableRow key={i} className="border-border/60 transition-colors hover:bg-panel">
                           <TableCell className="py-1.5 text-[11px]">{t.symbol}</TableCell>
                           <TableCell className="py-1.5"><span className={`text-[10px] font-bold ${t.side === "long" ? "text-up" : "text-down"}`}>{t.side === "long" ? "多" : "空"}</span></TableCell>
+                          <TableCell className={`num py-1.5 text-right text-[11px] font-medium ${pnlClass(t.pnl)}`}>{t.pnl >= 0 ? "+" : ""}{num(t.pnl)}</TableCell>
                           <TableCell className="num py-1.5 text-[11px] text-muted-foreground">{ts(t.entry_time)}</TableCell>
                           <TableCell className="num py-1.5 text-right text-[11px]">{px(t.entry_px)}</TableCell>
                           <TableCell className="num py-1.5 text-[11px] text-muted-foreground">{ts(t.exit_time)}</TableCell>
                           <TableCell className="num py-1.5 text-right text-[11px]">{px(t.exit_px)}</TableCell>
                           <TableCell className="py-1.5 text-[11px] text-muted-foreground">{REASON_LABEL[t.reason] ?? t.reason}</TableCell>
-                          <TableCell className={`num py-1.5 text-right text-[11px] font-medium ${pnlClass(t.pnl)}`}>{t.pnl >= 0 ? "+" : ""}{num(t.pnl)}</TableCell>
+                          <TableCell className="num py-1.5 text-right text-[11px]">{num(t.entry_fee + t.exit_fee)} / {num(t.funding_cost)}</TableCell>
                           <TableCell className="num py-1.5 text-right text-[11px] text-muted-foreground">{num(t.equity_after)}</TableCell>
                         </TableRow>
                       ))}
@@ -420,7 +427,8 @@ export default function BacktestPage() {
                         <div><div className="section-label">平仓时间</div><div className="num mt-1 text-[10px] text-muted-foreground">{ts(t.exit_time)}</div></div>
                         <div><div className="section-label">平仓价格</div><div className="num mt-1">{px(t.exit_px)}</div></div>
                         <div><div className="section-label">原因</div><div className="mt-1 text-muted-foreground">{REASON_LABEL[t.reason] ?? t.reason}</div></div>
-                        <div><div className="section-label">盈亏</div><div className={`num mt-1 font-medium ${pnlClass(t.pnl)}`}>{t.pnl >= 0 ? "+" : ""}{num(t.pnl)}</div></div>
+                        <div><div className="section-label">净盈亏</div><div className={`num mt-1 font-medium ${pnlClass(t.pnl)}`}>{t.pnl >= 0 ? "+" : ""}{num(t.pnl)}</div></div>
+                        <div className="col-span-2 text-muted-foreground">双边费 {num(t.entry_fee + t.exit_fee)} · 资金费 {num(t.funding_cost)}</div>
                         <div className="col-span-2"><div className="section-label">事后权益</div><div className="num mt-1 text-muted-foreground">{num(t.equity_after)}</div></div>
                       </div>
                     </div>

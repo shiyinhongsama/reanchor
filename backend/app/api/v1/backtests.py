@@ -121,6 +121,8 @@ async def list_backtests(limit: int = 100,
             metrics = SymbolMetrics(**head)
         out.append(BacktestRunSummary(
             job_id=r.id, status=r.status, strategy=r.strategy, symbols=r.symbols,
+            allow_reversal=r.request.get("allow_reversal"),
+            funding_per_8h=r.request.get("funding_per_8h", 0.0),
             timeframe=r.timeframe, params=r.request.get("params", {}),
             risk_frac=r.request.get("risk_frac", 0.05),
             vol_target=r.request.get("vol_target", 0.25),
@@ -169,10 +171,11 @@ async def get_backtest_result(job_id: str, session: AsyncSession = Depends(get_s
         s = row.summary or {}
         return BacktestResultResponse(
             job_id=job_id,
+            allow_reversal=row.request.get("allow_reversal"),
+            funding_per_8h=row.request.get("funding_per_8h", 0.0),
             per_symbol=[SymbolMetrics(**m) for m in s.get("per_symbol", [])],
             portfolio=SymbolMetrics(**s["portfolio"]) if s.get("portfolio") else None)
-    return BacktestResultResponse(job_id=job_id, per_symbol=summary["per_symbol"],
-                                  portfolio=summary["portfolio"])
+    return BacktestResultResponse(job_id=job_id, **summary)
 
 
 @router.get("/{job_id}/equity")
@@ -229,13 +232,7 @@ async def get_bars(job_id: str, symbol: str, limit: int = 1500,
         await adapter.close()
     if not len(bars):
         return {"bars": []}
-    # 丢弃未收盘 bar：最后 bar 的开盘时间 + 周期长度（按相邻间隔推断）超过当前即未收盘
-    if len(bars) > 1:
-        eff_ms = int((bars["open_time"].iloc[-1] - bars["open_time"].iloc[-2])
-                     .total_seconds() * 1000)
-        last_open_ms = int(bars["open_time"].iloc[-1].timestamp() * 1000)
-        if last_open_ms + eff_ms > int(pd.Timestamp.now("UTC").timestamp() * 1000):
-            bars = bars.iloc[:-1]
+    bars = bars_service.closed_bars(bars, row.timeframe, until)
     bars = bars.tail(min(limit, 5000))
     out = [{
         "t": row_.open_time.isoformat(),
@@ -253,6 +250,8 @@ async def get_trades(job_id: str, symbol: str | None = None, limit: int = 200):
         if sym in ("summary", "__portfolio__"):
             continue
         if symbol and sym != symbol:
+            continue
+        if data["trades"].empty:
             continue
         td = data["trades"].copy()
         td["symbol"] = sym

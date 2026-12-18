@@ -31,6 +31,12 @@ def _ms(dt: datetime) -> int:
     return int(_ts(dt).timestamp() * 1000)
 
 
+def closed_bars(bars: pd.DataFrame, timeframe: str, until_ms: int) -> pd.DataFrame:
+    """只保留在请求截止时刻和当前时刻均已收盘的 K 线。"""
+    cutoff = min(until_ms, _ms(datetime.now(timezone.utc))) - timeframe_ms(timeframe)
+    return bars.loc[bars.open_time <= pd.Timestamp(cutoff, unit="ms", tz="UTC")].reset_index(drop=True)
+
+
 async def get_bars(session_factory: async_sessionmaker[AsyncSession],
                    adapter, symbol: str, timeframe: str,
                    since_ms: int, until_ms: int) -> pd.DataFrame:
@@ -38,6 +44,7 @@ async def get_bars(session_factory: async_sessionmaker[AsyncSession],
 
     adapter 需实现 klines(symbol, timeframe, since_ms, until_ms)（与 CcxtGateAdapter 同签名）。
     """
+    cache_tf = "2d_utc" if timeframe == "2d" else timeframe  # 隔离旧版右标签缓存
     tf_ms = timeframe_ms(timeframe)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     # 已收盘上限：最后一根可能闭合的 bar 的开盘时间
@@ -48,7 +55,7 @@ async def get_bars(session_factory: async_sessionmaker[AsyncSession],
             rows = (await s.scalars(
                 select(BarsCacheModel)
                 .where(BarsCacheModel.symbol == symbol,
-                       BarsCacheModel.timeframe == timeframe,
+                       BarsCacheModel.timeframe == cache_tf,
                        BarsCacheModel.open_time >= pd.Timestamp(since_ms, unit="ms", tz="UTC"),
                        BarsCacheModel.open_time <= pd.Timestamp(until_ms, unit="ms", tz="UTC"))
                 .order_by(BarsCacheModel.open_time))).all()
@@ -73,7 +80,7 @@ async def get_bars(session_factory: async_sessionmaker[AsyncSession],
                     lambda t: _ms(t) <= closed_open_ms)]
                 for r in closable.itertuples():
                     await s.merge(BarsCacheModel(
-                        symbol=symbol, timeframe=timeframe,
+                        symbol=symbol, timeframe=cache_tf,
                         open_time=_ts(r.open_time).to_pydatetime(),
                         open=float(r.open), high=float(r.high), low=float(r.low),
                         close=float(r.close), volume=float(getattr(r, "volume", 0.0))))
@@ -109,7 +116,8 @@ async def clear_cache(session_factory: async_sessionmaker[AsyncSession],
         if symbol:
             q = q.where(BarsCacheModel.symbol == symbol)
         if timeframe:
-            q = q.where(BarsCacheModel.timeframe == timeframe)
+            q = q.where(BarsCacheModel.timeframe.in_(("2d", "2d_utc")) if timeframe == "2d"
+                        else BarsCacheModel.timeframe == timeframe)
         res = await s.execute(q)
         await s.commit()
         return res.rowcount or 0

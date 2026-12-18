@@ -25,6 +25,7 @@ def _daily_bars() -> pd.DataFrame:
 
 def _run(deposit_amount: float, deposit_every_days: int = 30) -> object:
     engine = BacktestEngine(
+        allow_reversal=True,  # 研究基线保留同信号反手
         strategy=EmaPullbackV1(), params=StrategyParams({"ema_n": 20, "slope_k": 8}),
         sizing=SizingConfig(risk_frac=0.05, vol_target=0.25, max_leverage=3.0, bars_per_year=365.0),
         cost=CostModel(fee=0.0005, slippage=0.0002),

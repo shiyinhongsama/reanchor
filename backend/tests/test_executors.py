@@ -196,7 +196,14 @@ async def _equity_mode():
         assert "退回账面" in sig.note
 
         gate_mod.CcxtGateAdapter = FakeAdapterWithEquity  # 有账户权益 → 10000 × 25%
+        # 执行器账面保持 1000，账户分配额为 2500；不能把两种基数之差当作收益。
+        from app.infrastructure.models import EquitySnapshotModel
+        for i in range(20):
+            s.add(EquitySnapshotModel(executor_id=eid, equity=1000, cash=1000,
+                                      bar_time=sig.as_of - timedelta(days=20-i)))
+        await s.commit()
         sig2 = await svc.compute_signal(s, eid)
+        assert sig2.sizing["vt"] == 1.0, sig2.sizing
         assert "账户权益 10000.00 × 25% = 2500.00" in sig2.note, sig2.note
         if sig2.entry_signal:                             # 有入场信号时 qty 应确实按新基数算出
             assert sig2.suggested_qty > 0

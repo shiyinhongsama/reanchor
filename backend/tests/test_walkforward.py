@@ -67,6 +67,10 @@ async def main():
     assert agg["profitable_folds"].endswith("/4")
     assert agg["mean_annualized"] is not None
     assert len(res["oos_equity"]) > 100, "OOS 拼接净值应有实质长度"
+    # 各测试折的第一根收益也要计入，不能对每折 pct_change 后漏掉首根。
+    expected = np.prod([1 + f["test_metrics"]["total_return"] for f in res["folds"]])
+    assert np.isclose(1 + res["oos_metrics"]["total_return"], expected)
+    assert all(f["test"][0] in {p["t"] for p in res["oos_equity"]} for f in res["folds"])
     vs = [p["v"] for p in res["oos_equity"]]
     assert all(v > 0 for v in vs)
 

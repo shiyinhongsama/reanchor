@@ -1,3 +1,4 @@
+import ExecutionAssumptions, { defaults, assumptions } from "@/components/ExecutionAssumptions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Play } from "lucide-react";
@@ -24,6 +25,7 @@ function parseList(s: string): number[] {
 export default function WalkForwardPanel() {
   const [open, setOpen] = useState(false);
   const [strategies, setStrategies] = useState<StrategyInfo[]>([]);
+  const [execution, setExecution] = useState(defaults);
   const [form, setForm] = useState({
     strategy: "ema_pullback_v1", symbol: "BTCUSDT", timeframe: "1d",
     start: "2023-01-01", folds: 5, train_frac: 0.7, criterion: "calmar",
@@ -62,6 +64,7 @@ export default function WalkForwardPanel() {
     try {
       const { wf_id } = await api.walkforward({
         strategy: form.strategy, symbol: form.symbol.trim(), timeframe: form.timeframe,
+        ...assumptions(execution),
         start: form.start || null, folds: form.folds, train_frac: form.train_frac,
         criterion: form.criterion, params: {}, param_grid: paramGrid,
         risk_frac: form.risk_pct / 100, vol_target: form.vol_target,
@@ -99,6 +102,7 @@ export default function WalkForwardPanel() {
 
       {open && (
         <div className="space-y-3 border-t border-border px-3 py-3">
+          <div className="mb-3 max-w-md"><ExecutionAssumptions value={execution} onChange={setExecution} /></div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div>
               <Label className="text-[10px] text-muted-foreground">策略模板</Label>

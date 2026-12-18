@@ -129,7 +129,8 @@ async def _tick_state_machine():
             assert len(snaps) == 2 and abs(snaps[-1]["unrealized"] - 2.5) < 1e-3
 
         # 3) 斜率翻转 → close，清仓 + 已实现盈亏（0.5×(105−105)=0，扣平仓费）
-        svc.compute_signal = lambda s, eid: _async(_sig(exit_signal=True, slope=-0.5))
+        svc.compute_signal = lambda s, eid: _async(_sig(exit_signal=True, slope=-0.5,
+                                                        entry_signal=-1, suggested_qty=0.5, suggested_stop=111.0))
         r = await lr.tick(eid)
         assert r["action"] == "close", r
         async with Session() as s:

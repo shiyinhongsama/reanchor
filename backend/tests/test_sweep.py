@@ -44,9 +44,11 @@ class FakeAdapter:
 
 def test_expand():
     req = SweepRequest(symbols=["BTCUSDT"], risk_fracs=[0.05, 0.15],
-                       vol_targets=[0.25], param_grid={"slope_k": [3, 4]})
+                       vol_targets=[0.25], param_grid={"slope_k": [3, 4]},
+                       allow_reversal=True, funding_per_8h=-.0001)
     combos = expand_sweep(req)
     assert len(combos) == 4                       # 2 risk × 1 vt × 2 slope_k
+    assert all(c.allow_reversal and c.funding_per_8h == -.0001 for c in combos)
     risks = sorted({c.risk_frac for c in combos})
     ks = sorted({c.params["slope_k"] for c in combos})
     assert risks == [0.05, 0.15] and ks == [3, 4]
@@ -84,6 +86,7 @@ async def test_run_sweep():
         rows = (await s.execute(select(BacktestRunModel)
                                 .where(BacktestRunModel.id.in_(sw["job_ids"])))).scalars().all()
         assert len(rows) == 2, "每组组合都应存档"
+        assert all(row.request["allow_reversal"] is False for row in rows)
         risks = sorted(row.request["risk_frac"] for row in rows)
         assert risks == [0.05, 0.15]
         assert all(row.status == "done" and row.equity.get("BTCUSDT") for row in rows)

@@ -110,10 +110,13 @@ PYTHONPATH=. python tests/test_settings.py          # 运行时设置（凭证�
 PYTHONPATH=. python tests/test_account.py           # 账户权益口径 / 全持仓映射 / 只读安全
 PYTHONPATH=. python tests/test_auth.py              # 登录令牌 / 中间件
 PYTHONPATH=. python tests/test_protection_watch.py  # Gate 小数张与只读巡检
-# …共 25 组，见 tests/ 目录
+PYTHONPATH=. python tests/test_trading_correctness.py # 反手、费用、时间边界、因果性
+# …共 26 组，见 tests/ 目录
 ```
 
-引擎结果**锚定研究基线**（BTC 日线 EMA20／K8，5% 风险 + VT 25%），防止移植漂移
+回测默认跟随实盘，反向信号只平仓，等待下一次独立入场信号。选择「允许反手 · 研究」可对照旧规则。资金费默认 0，可填固定 bp/8h。旧存档不重算。详见[交易正确性审计与复现方法](docs/trading-correctness.md)。
+
+研究反手模式**锚定研究基线**（BTC 日线 EMA20／K8，5% 风险 + VT 25%），防止移植漂移
 （完整研究过程见 [docs/EMA_Slope_Trend_Strategy_Paper.pdf](docs/EMA_Slope_Trend_Strategy_Paper.pdf)）：
 
 | 策略变体 | 研究基准年化 | 容差 |

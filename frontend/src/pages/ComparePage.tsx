@@ -1,3 +1,4 @@
+import { executionLabel } from "@/components/ExecutionAssumptions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -19,7 +20,7 @@ const MAX_SELECTED = COLORS.length;
 function runLabel(r: BacktestRunSummary): string {
   const syms = r.symbols.length > 1 ? `${r.symbols.length}品种` : r.symbols[0] ?? "?";
   const ps = Object.entries(r.params).map(([k, v]) => `${k}=${v}`).join(",");
-  return `${syms} ${r.timeframe} r${(r.risk_frac * 100).toFixed(0)}%${ps ? " " + ps : ""}`;
+  return `${syms} ${r.timeframe} ${executionLabel(r)} r${(r.risk_frac * 100).toFixed(0)}%${ps ? " " + ps : ""}`;
 }
 
 /** 归一化到首点 = 100，消除初始资金差异。 */
@@ -218,7 +219,7 @@ export default function ComparePage() {
               const color = on ? COLORS[selected.indexOf(r.job_id) % COLORS.length] : "transparent";
               return <TableRow key={r.job_id} className="cursor-pointer" onClick={() => toggle(r.job_id)}>
                 <TableCell><span className="inline-block h-3 w-3 rounded-sm border border-muted-foreground" style={{ background: color }} /></TableCell>
-                <TableCell className="num text-xs">{ts(r.created_at)}</TableCell><TableCell className="text-xs">{r.strategy}</TableCell>
+                <TableCell className="num text-xs">{ts(r.created_at)}</TableCell><TableCell className="text-xs">{r.strategy} · {executionLabel(r)}</TableCell>
                 <TableCell className="text-xs">{r.symbols.join("+")}</TableCell><TableCell className="text-xs">{r.timeframe}</TableCell>
                 <TableCell className="num text-right text-xs">{(r.risk_frac * 100).toFixed(0)}%</TableCell>
                 <TableCell className="num text-right text-xs">{num(r.vol_target, 2)}</TableCell>
@@ -247,7 +248,7 @@ export default function ComparePage() {
               <div className="flex items-start gap-2">
                 <span className="mt-1 inline-block h-3.5 w-3.5 shrink-0 rounded-sm border border-muted-foreground" style={{ background: color }} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium">{r.strategy}</div>
+                  <div className="text-xs font-medium">{r.strategy} · {executionLabel(r)}</div>
                   <div className="mt-1 break-words font-mono text-[10px] text-muted-foreground">{r.symbols.join("+")} · {r.timeframe}</div>
                   <div className="num mt-1 text-[10px] text-muted-foreground">{ts(r.created_at)} UTC</div>
                 </div>

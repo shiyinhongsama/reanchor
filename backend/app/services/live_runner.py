@@ -40,8 +40,8 @@ def next_fire_after(timeframe: str, now: datetime | None = None) -> datetime:
     """下一次触发时刻：下一个 bar 收盘点 + 安全偏移。"""
     tf_s = timeframe_ms(timeframe) // 1000
     now = now or datetime.now(timezone.utc)
-    boundary = (int(now.timestamp()) // tf_s + 1) * tf_s
-    return datetime.fromtimestamp(boundary + close_offset_s(tf_s), tz=timezone.utc)
+    closed = retry_policy.closed_bar_open_at(timeframe, now)
+    return closed + timedelta(seconds=2 * tf_s + close_offset_s(tf_s))
 
 
 _ORDER_ATTEMPTS = 3

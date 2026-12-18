@@ -16,7 +16,7 @@ import pandas as pd
 from ..core.config import get_settings
 from ..domain.sizing import SizingConfig
 from ..domain.strategy import StrategyParams
-from ..domain.timeframes import TIMEFRAMES
+from ..domain.timeframes import TIMEFRAMES, timeframe_ms
 from ..infrastructure.db import SessionLocal
 from ..infrastructure.exchange.ccxt_gate import CcxtGateAdapter
 from ..infrastructure.models import BacktestRunModel
@@ -56,6 +56,7 @@ def expand_sweep(req: SweepRequest) -> list[BacktestRequest]:
                     risk_frac=risk, vol_target=vt, max_leverage=req.max_leverage,
                     fee=req.fee, slippage=req.slippage, initial_equity=req.initial_equity,
                     deposit_amount=req.deposit_amount,
+                    allow_reversal=req.allow_reversal, funding_per_8h=req.funding_per_8h,
                     deposit_every_days=req.deposit_every_days))
     return combos
 
@@ -97,6 +98,7 @@ class BacktestRunner:
                         max_leverage=req.max_leverage, fee=fee, slippage=slip,
                         initial_equity=req.initial_equity,
                         deposit_amount=req.deposit_amount,
+                        allow_reversal=req.allow_reversal, funding_per_8h=req.funding_per_8h,
                         deposit_every_days=req.deposit_every_days)
                     job_id = uuid.uuid4().hex[:12]
                     try:
@@ -164,6 +166,7 @@ class BacktestRunner:
 
             strat_cls = STRATEGIES[req.strategy]
             _, bpy = TIMEFRAMES[req.timeframe]
+            bars = bars_service.closed_bars(bars, req.timeframe, until)
             n = len(bars)
             win = n // req.folds
             if win < 100:
@@ -180,21 +183,17 @@ class BacktestRunner:
 
             sizing = SizingConfig(risk_frac=req.risk_frac, vol_target=req.vol_target,
                                   max_leverage=req.max_leverage, bars_per_year=bpy)
-            cost = CostModel(fee=req.fee, slippage=req.slippage)
+            cost = CostModel(fee=req.fee, slippage=req.slippage, funding_per_8h=req.funding_per_8h)
 
             def slice_run(i0: int, i1: int, params: dict):
                 """独立窗口回测：带预热前缀起跑，净值与交易裁到 [i0, i1)。"""
                 pre = max(0, i0 - _WF_WARMUP)
-                engine = BacktestEngine(strat_cls(), StrategyParams(params),
-                                        sizing, cost, req.initial_equity)
+                # 前缀只初始化指标，测试段不继承训练期持仓、收益或 VT 历史。
+                engine = BacktestEngine(strat_cls(), StrategyParams(params), sizing, cost,
+                                        req.initial_equity, warmup=i0 - pre if i0 else 60,
+                                        allow_reversal=req.allow_reversal, bar_ms=timeframe_ms(req.timeframe))
                 res = engine.run(bars.iloc[pre:i1])
-                lo = bars["open_time"].iloc[i0]
-                eq = res.equity[res.equity.index >= lo]
-                td = res.trades
-                if len(td):
-                    td = td[pd.to_datetime(td["entry_time"], utc=True) >= lo]
-                metrics = engine._metrics(eq, td) if len(eq) >= 2 else {}
-                return eq, metrics
+                return res.equity, res.metrics
 
             folds, oos_parts = [], []
             for i in range(req.folds):
@@ -226,15 +225,14 @@ class BacktestRunner:
             mult = 1.0
             stitched: dict = {}
             for eq in oos_parts:
-                if len(eq) < 2:
-                    continue
-                for t, r in eq.pct_change().dropna().items():
-                    mult *= 1 + float(r)
-                    stitched[t] = mult * req.initial_equity
+                for t, value in eq.items():
+                    stitched[t] = mult * float(value)
+                mult *= float(eq.iloc[-1]) / req.initial_equity
             oos = pd.Series(stitched).sort_index()
             oos_metrics = BacktestEngine(strat_cls(), StrategyParams({}),
                                          SizingConfig(bars_per_year=bpy),
-                                         CostModel())._metrics(oos, pd.DataFrame()) \
+                                         CostModel(), bar_ms=timeframe_ms(req.timeframe))._metrics(
+                oos, pd.DataFrame(), starting_value=req.initial_equity) \
                 if len(oos) >= 2 else {}
 
             anns = [f["test_metrics"].get("annualized") for f in folds
@@ -298,8 +296,9 @@ class BacktestRunner:
         try:
             bars = {}
             for symbol in req.symbols:
-                bars[symbol] = await bars_service.get_bars(
+                data = await bars_service.get_bars(
                     SessionLocal, adapter, symbol, req.timeframe, since, until)
+                bars[symbol] = bars_service.closed_bars(data, req.timeframe, until)
             return bars
         finally:
             await adapter.close()
@@ -349,9 +348,10 @@ class BacktestRunner:
                 strategy=strat_cls(), params=StrategyParams(req.params),
                 sizing=SizingConfig(risk_frac=req.risk_frac, vol_target=req.vol_target,
                                     max_leverage=req.max_leverage, bars_per_year=bpy),
-                cost=CostModel(fee=req.fee, slippage=req.slippage),
+                cost=CostModel(fee=req.fee, slippage=req.slippage, funding_per_8h=req.funding_per_8h),
                 initial_equity=req.initial_equity,
-                deposit_amount=req.deposit_amount,
+                deposit_amount=req.deposit_amount, allow_reversal=req.allow_reversal,
+                bar_ms=timeframe_ms(req.timeframe),
                 deposit_every_days=req.deposit_every_days)
             result = engine.run(bars[symbol])
             per_symbol.append(SymbolMetrics(symbol=symbol, **result.metrics))
@@ -361,9 +361,11 @@ class BacktestRunner:
                 "trades": result.trades, "equity": result.equity}
         portfolio = None
         if len(curves) > 1:
-            port = pd.concat(curves, axis=1).ffill().bfill().mean(axis=1)
+            # 尚未开始的品种保持初始现金，禁止用未来的首个净值向前填充。
+            base = 1.0 if req.deposit_amount > 0 else req.initial_equity
+            port = pd.concat(curves, axis=1).ffill().fillna(base).mean(axis=1)
             engine = BacktestEngine(strat_cls(), StrategyParams(req.params),
-                                    SizingConfig(bars_per_year=bpy), CostModel())
+                                    SizingConfig(bars_per_year=bpy), CostModel(), bar_ms=timeframe_ms(req.timeframe))
             # 组合指标：净值用各品种等权平均；笔数/盈亏比合并全部交易计算
             all_trades = pd.concat(
                 [r["trades"] for k, r in self.results.get(job_id, {}).items()
@@ -372,9 +374,11 @@ class BacktestRunner:
                 ignore_index=True) if any(
                     len(r.get("trades", [])) for k, r in self.results.get(job_id, {}).items()
                     if k != "__portfolio__") else pd.DataFrame()
-            portfolio = SymbolMetrics(symbol="__portfolio__", **engine._metrics(port, all_trades))
+            portfolio = SymbolMetrics(symbol="__portfolio__", **engine._metrics(port, all_trades, starting_value=base))
             self.results[job_id]["__portfolio__"] = {"equity": port}
-        self.results[job_id]["summary"] = {"per_symbol": per_symbol, "portfolio": portfolio}
+        self.results[job_id]["summary"] = {
+            "per_symbol": per_symbol, "portfolio": portfolio,
+            "allow_reversal": req.allow_reversal, "funding_per_8h": req.funding_per_8h}
 
     async def _persist(self, job_id: str, req: BacktestRequest) -> None:
         """任务结束（成功/失败）后存档到 backtest_runs 表，供对比页跨会话查询。"""

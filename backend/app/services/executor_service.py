@@ -19,7 +19,7 @@ from ..domain.timeframes import TIMEFRAMES, timeframe_ms
 from ..infrastructure.db import SessionLocal
 from ..infrastructure.models import ExecutorModel
 from ..schemas import ExecutorCreate, ExecutorSignal, ExecutorUpdate
-from . import bars_service
+from . import bars_service, executor_retry
 from .backtest_runner import STRATEGIES
 
 # 信号与图表共用的预热 bar 数（覆盖 EMA200 + slope_k + ATR + 波动率回看）
@@ -203,8 +203,8 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     strat_cls = STRATEGIES[m.strategy_name]
     params = effective_params(strat_cls, m.params)
 
-    fetch_tf, bpy = TIMEFRAMES[m.timeframe]
-    tf_ms = timeframe_ms(fetch_tf)
+    _, bpy = TIMEFRAMES[m.timeframe]
+    tf_ms = timeframe_ms(m.timeframe)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     since_ms = now_ms - WARMUP_BARS * tf_ms
 
@@ -224,33 +224,16 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     finally:
         await adapter.close()
 
+    bars = bars_service.closed_bars(bars, m.timeframe, now_ms)
     if len(bars) < 60:
-        raise ValueError(f"K 线不足（{len(bars)} 根），无法计算信号")
-
-    # 丢弃进行中的最后一根 bar（开盘时间 + 周期 > 当前时刻）
-    eff_tf_ms = timeframe_ms(fetch_tf) if fetch_tf == m.timeframe else timeframe_ms(m.timeframe)
-    last_open_ms = int(bars["open_time"].iloc[-1].timestamp() * 1000)
-    if last_open_ms + eff_tf_ms > now_ms:
-        bars = bars.iloc[:-1].reset_index(drop=True)
-    if not len(bars):
-        raise ValueError("没有已收盘 K 线，无法计算信号")
-
-    # 原生周期的最后一根必须正好是最近应当收盘的 bar；交易所短暂返回旧行情时
-    # 明确失败，禁止 live_runner 按陈旧信号开平仓。2d 为重采样标签，另行跳过该校验。
-    last_open_ms = int(bars["open_time"].iloc[-1].timestamp() * 1000)
-    if fetch_tf == m.timeframe:
-        if m.timeframe == "1w":
-            now = pd.Timestamp(now_ms, unit="ms", tz="UTC")
-            current_open = (now - pd.Timedelta(days=int(now.weekday()))).normalize()
-            expected_open_ms = int((current_open - pd.Timedelta(weeks=1)).timestamp() * 1000)
-        else:
-            expected_open_ms = (now_ms // eff_tf_ms - 1) * eff_tf_ms
-        if last_open_ms != expected_open_ms:
-            actual = pd.Timestamp(last_open_ms, unit="ms", tz="UTC").isoformat()
-            expected = pd.Timestamp(expected_open_ms, unit="ms", tz="UTC").isoformat()
-            raise ValueError(
-                f"行情未更新：{m.symbol} {m.timeframe} 最近已收盘 K 线开盘时间应为 "
-                f"{expected}，实际为 {actual}；本次不生成交易信号")
+        raise ValueError(f"已收盘 K 线不足（{len(bars)} 根），无法计算信号")
+    expected = executor_retry.closed_bar_open_at(
+        m.timeframe, datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc))
+    actual = bars["open_time"].iloc[-1]
+    if actual != expected:
+        raise ValueError(
+            f"行情未更新：{m.symbol} {m.timeframe} 最近已收盘 K 线开盘时间应为 "
+            f"{expected.isoformat()}，实际为 {actual.isoformat()}；本次不生成交易信号")
 
     strat = strat_cls()
     sp = StrategyParams(params)
@@ -274,9 +257,10 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     unreal = 0.0
     if pos and pos.get("entry_px"):
         unreal = pos["qty"] * (close - float(pos["entry_px"])) * int(pos["side"])
-    equity_now = cash + unreal
+    ledger_equity = cash + unreal
+    equity_now = ledger_equity
     basis_note = f"账面权益 {equity_now:.2f}"
-    if m.equity_mode == "account_pct" and account_equity:
+    if m.equity_mode == "account_pct" and account_equity is not None:
         equity_now = account_equity * m.equity_pct
         basis_note = f"账户权益 {account_equity:.2f} × {m.equity_pct:.0%} = {equity_now:.2f}"
     elif m.equity_mode == "account_pct":
@@ -288,9 +272,11 @@ async def compute_signal(session: AsyncSession, executor_id: str) -> ExecutorSig
     from ..infrastructure.models import EquitySnapshotModel
     snap_rows = await session.scalars(
         select(EquitySnapshotModel.equity)
-        .where(EquitySnapshotModel.executor_id == m.id)
-        .order_by(EquitySnapshotModel.id.desc()).limit(cfg.vol_lookback + 1))
-    snaps = [float(v) for v in snap_rows][::-1] + [equity_now]
+        .where(EquitySnapshotModel.executor_id == m.id,
+               EquitySnapshotModel.bar_time < actual.to_pydatetime())
+        .order_by(EquitySnapshotModel.bar_time.desc()).limit(cfg.vol_lookback))
+    # 历史快照按执行器账面记账。账户分配额只决定仓位基数，不能接在账面序列后计算收益。
+    snaps = [float(v) for v in snap_rows][::-1] + [ledger_equity]
     rets = [snaps[i] / snaps[i - 1] - 1 for i in range(1, len(snaps)) if snaps[i - 1] > 0]
     scalar = vt_scalar(rets, cfg)
 

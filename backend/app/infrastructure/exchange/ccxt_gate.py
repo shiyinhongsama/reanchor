@@ -112,11 +112,11 @@ class CcxtGateAdapter:
         df = df[self._COLS].reset_index(drop=True)
 
         if fetch_tf != timeframe:  # 非原生周期：适配层内重采样（2d）
-            df = (df.set_index("open_time")
-                  .resample(timeframe.upper(), label="right", closed="right")
-                  .agg({"open": "first", "high": "max", "low": "min",
-                        "close": "last", "volume": "sum"})
-                  .dropna().reset_index())
+            groups = df.set_index("open_time").resample("48h", origin="epoch",
+                                                        label="left", closed="left")
+            candles = groups.agg({"open": "first", "high": "max", "low": "min",
+                                  "close": "last", "volume": "sum"})
+            df = candles.loc[groups.size() == 2].dropna().reset_index()
         return df
 
     async def _contract_meta(self, symbol: str) -> dict:

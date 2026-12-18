@@ -1,3 +1,4 @@
+import ExecutionAssumptions, { defaults, assumptions } from "@/components/ExecutionAssumptions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Play } from "lucide-react";
@@ -19,6 +20,7 @@ function parseList(s: string): number[] {
 export default function SweepPanel({ onDone }: { onDone: (jobIds: string[]) => void }) {
   const [open, setOpen] = useState(false);
   const [strategies, setStrategies] = useState<StrategyInfo[]>([]);
+  const [execution, setExecution] = useState(defaults);
   const [form, setForm] = useState({
     symbols: "BTCUSDT,ETHUSDT", timeframe: "1d", start: "2024-01-01",
     risks: "5,15", vts: "0.25",
@@ -63,6 +65,7 @@ export default function SweepPanel({ onDone }: { onDone: (jobIds: string[]) => v
     try {
       const sj = await api.createSweep({
         strategy: "ema_pullback_v1", symbols, timeframe: form.timeframe,
+        ...assumptions(execution),
         start: form.start || null,
         risk_fracs: risks, vol_targets: vts.length ? vts : [0.25], param_grid: paramGrid,
       });
@@ -104,6 +107,7 @@ export default function SweepPanel({ onDone }: { onDone: (jobIds: string[]) => v
 
       {open && (
         <div className="border-t border-border p-3">
+          <div className="mb-3 max-w-md"><ExecutionAssumptions value={execution} onChange={setExecution} /></div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <Label className="text-[11px] text-muted-foreground">品种（逗号分隔）</Label>
