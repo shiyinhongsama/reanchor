@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReAnchor · 小额定投与十年目标</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f4;color:#142f36;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:22px}header,section{padding:24px 28px;margin-bottom:16px;border-radius:14px;background:white}
+header{background:#12353e;color:white}header small{color:#97e1ce;letter-spacing:.16em}h1{font-size:clamp(22px,4vw,32px);margin:5px 0}
+h2{font-size:19px;margin:0 0 6px}p{margin:6px 0 12px;color:#496169}header p{color:#cee5e5;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+button,select{cursor:pointer;font:inherit;background:white;color:#173944;border:1px solid #b7c9cb;padding:7px 13px;border-radius:8px}
+button[aria-pressed=true]{background:#74e3c0;color:#103c3a;border-color:#74e3c0}
+#hero{margin-top:24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:14px}
+#hero span{display:block;font-size:13px;color:#c3dcda}b{font-weight:600}#hero b{font-size:25px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;font-size:14px;text-align:right;white-space:nowrap;width:100%}
+td,th{padding:9px 10px;border-bottom:1px solid #e4edec}th{color:#526d72;font-weight:500;font-size:13px}
+tr>*:first-child{text-align:left}tbody tr:first-child{background:#e5f6f1;color:#075d50;font-weight:600}tbody tr:hover{background:#f1f7f7}
+.note{background:#fff3de;padding:12px 16px;color:#774514;border-radius:8px;margin-top:14px}summary{cursor:pointer;font-weight:600}
+#bars{margin:20px 0}.bar{display:grid;grid-template-columns:5em 1fr 6em;align-items:center;gap:10px;margin:10px 0;font-size:14px}
+.track{background:#edf1f0;border-radius:4px}.track i{height:13px;display:block;background:#178271;border-radius:4px}.bar:last-child i{background:#b36b17}.bar b{text-align:right}
+@media(max-width:650px){main{padding:9px}section,header{padding:16px}#hero{grid-template-columns:1fr 1fr}#hero b{font-size:20px}body{font-size:14px}td,th{padding:7px}}
+</style>
+<main>
+<header>
+<small>REANCHOR　/　C2　·　离线研究 06</small>
+<h1>1,000 元起步，十年能攒多少？</h1>
+<div class="row"><p>每月末投入人民币，连续 120 次</p>
+<div id="buttons"><button>500</button> <button>750</button> <button>1000</button></div></div>
+<div id="hero" aria-live="polite"></div>
+</header>
+<section>
+<div class="row"><h2>十年期末达标路径</h2><select id="scenario" aria-label="模拟情景"></select></div>
+<p id="detail"></p><div id="bars"></div>
+<div class="note">每组 10,000 条路径都来自同一批历史数据。达标次数随样本、抽样长度和成本假设变化，不能当作未来成功概率。0 次也不能排除未来发生。</div>
+</section>
+<section>
+<h2>十年模拟对照</h2>
+<p>期末资产单位为万元。P5、P95 分别为第 5、95 百分位。回撤按剔除入金的日末净值计算。可横滑查看全部列。</p>
+<div class="scroll"><table><thead><tr><th>情景</th><th>P5</th><th>中位数</th><th>P95</th><th>低于本金</th><th>回撤中位</th><th>回撤 P95</th><th>耗尽</th><th>达千万次数</th></tr></thead><tbody id="results"></tbody></table></div>
+</section>
+<section>
+<h2>历史回放 · 2020.11.14 至 2026.10.31</h2>
+<p>历史回放共 72 次入金。最后一行单独从 2025.11.01 空仓起步，入金 12 次。金额为人民币元，资金费正值为净支出。</p>
+<div class="scroll"><table><thead><tr><th>方案</th><th>累计投入</th><th>期末</th><th>净收益</th><th>净值年化</th><th>回撤</th><th>开仓 / 跳过</th><th>手续费</th><th>滑点</th><th>资金费</th><th>强平代理次数</th></tr></thead><tbody id="history"></tbody></table></div>
+<p id="latest"></p>
+</section>
+<section>
+<h2>模型假设与局限</h2>
+<p>日线 EMA15 回调占 30%，4 小时布林突破占 70%。每组 BTC、ETH、SOL 初始等权，六个子账户分开记账。每月末追加资金并用可用现金调整两组权重，存量合约张数不变。风险基数 5%，目标波动率 125%，杠杆上限 3 倍。信号在收盘后确认，下一根开盘成交，小时线检查止损。</p>
+<p>1 USDT 固定折算 7 元。Gate 公开规格快照按最小数量向下取整，单边手续费 0.075%，假设滑点 0.02%。使用币安历史资金费率和小时收盘价估算资金费。未计税费、汇差、充值成本及真实订单簿冲击。独立子账户的维持保证金检查无法复刻 Gate 共享保证金、净仓、标记价和强平流程。</p>
+<p>默认使用 2020.12 至 2026.10 的完整月份，每次随机抽取连续 3 个月，允许循环及重复，拼满十年。保留月内每日收益，再按月末入金。沿用历史仓位结果，模拟路径不重新生成信号和张数。历史反复用于选参，尚无独立十年样本。</p>
+<details><summary>压力测试与统计定义</summary>
+<p>衰减按历史日均对数收益扣减相应比例，保留日波动。滑点压力为单边 0.10%。资金费压力令每次非零结算都逆向付费，至少 0.03%。近段抽样只用 2023 年起的连续运行收益，未重置仓位。</p>
+<p>跳空情景刻意在路径中总敞口最高的月末对所有持仓同时施加不利冲击，假设止损失效。剩余权益不超过冲击前总名义敞口的 0.5% 即记耗尽，此后只存现金。该假设不含事件发生概率。组合压力叠加高滑点、50% 衰减和 40% 跳空。基准抽样仅能重复历史中已有的损失。</p>
+<p>低于本金按十年期末资产与全部投入比较。未收复前高的时长按月末净值连续低于月末历史峰值统计。基准未模拟平台违约、策略永久失效或资金无法提取。</p></details>
+</section>
+</main>
+<script>
+const hist=__HISTORY__, sims=__SUMMARY__;
+const labels={base:'基准 · 3 个月块',fade30:'衰减 30%',fade50:'衰减 50%',fade70:'衰减 70%',gap40:'跳空 40%',gap60:'跳空 60%',block1:'1 个月块',block12:'12 个月块',since23:'仅 2023 年起',continuous:'不取整',risk3:'风险基数 3%',slip10:'滑点 0.10%',funding:'资金费压力',combined:'组合压力',recent:'最近一年重启'};
+const el=id=>document.getElementById(id),wan=x=>(x/10000).toFixed(2),pct=x=>(100*x).toFixed(2)+'%',yuan=x=>Math.round(x).toLocaleString('zh-CN');
+function row(cells){return '<tr>'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>'}
+let m=1000;
+const select=el('scenario');
+for(const s of sims.filter(x=>x.monthly===500))select.add(new Option(labels[s.case],s.case));
+function draw(){
+ for(const b of el('buttons').children)b.setAttribute('aria-pressed',+b.textContent===m);
+ const data=sims.filter(x=>x.monthly===m),h=hist.filter(x=>x.monthly===m);
+ const s=data.find(x=>x.case===select.value);
+ el('hero').innerHTML=[['十年累计投入',wan(1000+120*m)+' 万'],['期末中位数',wan(s.median)+' 万'],['最大回撤中位数',pct(s.dd50)],['达千万 / 万条路径',Math.round(s.p10000k*s.paths)+' 条']].map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join('');
+ el('detail').textContent=labels[s.case]+'，期末中间 90% 的路径落在 '+wan(s.p5)+' 至 '+wan(s.p95)+' 万元。最长未收复前高时长的中位数为 '+s.underwater50+' 个月。';
+ el('bars').innerHTML=[100,500,1000,10000].map(k=>{let v=s['p'+k+'k'];return '<div class="bar"><span>'+k/10+' 万元</span><div class="track"><i style="width:'+v*100+'%"></i></div><b>'+yuan(v*s.paths)+' 条</b></div>'}).join('');
+ el('results').innerHTML=data.map(x=>row([labels[x.case],wan(x.p5),wan(x.median),wan(x.p95),pct(x.below_paid),pct(x.dd50),pct(x.dd95),pct(x.exhausted),yuan(x.p10000k*x.paths)])).join('');
+ el('history').innerHTML=h.map(x=>row([x.case==='base'?'基准':labels[x.case],yuan(x.paid),yuan(x.end),yuan(x.net),pct(x.ann),pct(x.dd),x.opened+' / '+x.skipped,yuan(x.fees),yuan(x.slip),yuan(x.funding),x.liquidations])).join('');
+ const r=h.find(x=>x.case==='recent');
+ el('latest').textContent='最近一年重新起步时，有 '+r.skipped+' 次入场低于最小下单量，占入场尝试的 '+pct(r.skipped/(r.opened+r.skipped))+'。';
+}
+for(const b of el('buttons').children)b.onclick=()=>{m=+b.textContent;draw()};
+select.onchange=draw;draw();
+</script>
+</html>

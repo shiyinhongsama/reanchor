@@ -20,7 +20,7 @@ STAGES = {
 }
 
 
-def stage(name, download=False):
+def stage(name, download=False, *, data_only=False):
     dest = OUTPUT / name
     dest.mkdir(parents=True, exist_ok=True)
     if name == "blend":
@@ -39,7 +39,9 @@ def stage(name, download=False):
             "whole_trades.csv",
         ]:
             shutil.copyfile(OUTPUT / "cycle" / file, dest / file)
-    steps = STAGES[name]
+    steps = ["data"] if data_only else STAGES[name]
+    if name == "small" and download:
+        steps = ["funding", *steps]
     if name == "cycle":
         if download:
             steps = ["fetch", "repair", *steps]
@@ -67,13 +69,18 @@ def stage(name, download=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["all", "check", *STAGES])
+    parser.add_argument("stage", choices=["all", "check", "small", *STAGES])
     parser.add_argument(
         "--download",
         action="store_true",
-        help="Fetch the public 2020–2022 hourly archives for cycle",
+        help="Fetch public hourly archives and, for small, funding rates",
     )
     args = parser.parse_args()
+    if args.stage == "small":
+        stage("cycle", args.download, data_only=True)
+        STAGES["small"] = ["test_small", "study_small", "report"]
+        stage("small", args.download)
+        sys.exit(0)
     if args.stage == "check":
         STAGES["study"] = ["check"]
         stage("study")
